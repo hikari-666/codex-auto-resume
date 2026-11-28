@@ -8,6 +8,7 @@ import sys
 
 
 WINDOWS_PIPE = r'\\.\pipe\codex-ipc'
+WINDOWS_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 CODEX_EXE = 'codex.exe'
 WINDOWS_ENGINE_DIR = Path('OpenAI', 'Codex', 'bin')
 CODEX_PACKAGE_FAMILY = 'openai.codex_2p2nqsd0c76g0'
@@ -309,7 +310,8 @@ def windows_package_version():
     script = ("$p=Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | "
               "Select-Object -First 1; if ($null -eq $p) { exit 3 }; $p.Version.ToString()")
     result = subprocess.run([shell, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
-                            capture_output=True, text=True, timeout=10)
+                            capture_output=True, text=True, timeout=10,
+                            creationflags=WINDOWS_NO_WINDOW)
     value = result.stdout.strip()
     if result.returncode or not value:
         raise RuntimeError('找不到当前用户安装的 Windows Codex App')

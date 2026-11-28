@@ -155,6 +155,39 @@ test('archived conversations remain searchable when requested',()=>{
   assert.match(h.el('thread-options').textContent,/Task B/);
 });
 
+test('recent picker limits sorted rows but search and expand reach the full list',()=>{
+  const h=harness();
+  h.run(`threads=Array.from({length:13},(_,i)=>({id:'fixture-'+i,title:'Conversation '+i,updatedAt:i}));threads[12].archived=true;renderThreads();`);
+  assert.equal(h.el('thread-options').children.length,10);
+  assert.match(h.el('thread-options').children[0].textContent,/Conversation 11/);
+  assert.equal(h.el('show-more-threads').hidden,false);
+  assert.equal(h.el('show-more-threads').attrs['aria-expanded'],'false');
+  h.el('show-more-threads').emit('click');
+  assert.equal(h.el('thread-options').children.length,12);
+  assert.equal(h.el('show-more-threads').attrs['aria-expanded'],'true');
+  h.el('show-more-threads').emit('click');
+  h.el('search').value='Conversation 0';h.el('search').emit('input');
+  assert.equal(h.el('thread-options').children.length,1);
+  assert.equal(h.el('thread-options').children[0].dataset.threadId,'fixture-0');
+  assert.equal(h.el('show-more-threads').hidden,true);
+  h.el('search').value='Conversation 12';h.el('search').emit('input');
+  assert.doesNotMatch(h.el('thread-options').textContent,/Conversation 12/);
+  h.el('show-archived').checked=true;h.el('show-archived').emit('change');
+  assert.match(h.el('thread-options').textContent,/Conversation 12/);
+});
+
+test('reopening the picker restores the recent limit after expanding all',async()=>{
+  const h=harness();
+  const rows=Array.from({length:12},(_,i)=>({id:'fixture-'+i,title:'Conversation '+i,updatedAt:i}));
+  const first=h.run('openChooser()');h.pending[0].reply(rows);await first;
+  h.el('show-more-threads').emit('click');
+  assert.equal(h.el('thread-options').children.length,12);
+  h.el('task-dialog').close();
+  const next=h.run('openChooser()');h.pending[1].reply(rows);await next;
+  assert.equal(h.el('thread-options').children.length,10);
+  assert.equal(h.el('show-more-threads').attrs['aria-expanded'],'false');
+});
+
 test('ordinary task selection and watch cards do not display internal UUIDs',()=>{
   const h=harness();
   assert.doesNotMatch(h.el('thread-options').textContent,new RegExp(A));

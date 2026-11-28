@@ -9,7 +9,7 @@ import threading
 import time
 
 from . import __version__
-from .runtime import platform_name
+from .runtime import WINDOWS_NO_WINDOW, platform_name
 
 
 class ReadOnlyServer:
@@ -31,7 +31,8 @@ class ReadOnlyServer:
         # No shell, no API key handling, no login mutation and no model runs.
         self.process = subprocess.Popen([self.binary, 'app-server', '--stdio'], env=env,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.DEVNULL)
+                                        stderr=subprocess.DEVNULL,
+                                        creationflags=WINDOWS_NO_WINDOW if self.system == 'windows' else 0)
         if self.system == 'windows':
             self.chunks = queue.Queue()
             def read_stdout():

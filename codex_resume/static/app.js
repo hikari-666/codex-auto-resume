@@ -18,6 +18,7 @@ let lastQuotaFetch = 0;
 let starting = false;
 let checkGeneration = 0;
 let pickerGeneration = 0;
+let showAllThreads = false;
 let lastWatchRead = 0;
 let refreshGeneration = 0;
 const MUTATION_KEY = 'relay-unconfirmed-web-action-v1';
@@ -245,8 +246,13 @@ function updateSelection() {
 }
 function renderThreads() {
   const term=$('search').value.trim().toLocaleLowerCase();
-  const matches=threads.filter(t=>($('show-archived').checked || !t.archived) && (t.title+' '+t.id).toLocaleLowerCase().includes(term));
-  $('thread-count').textContent=`已读取 ${threads.length} 个本地对话 · 当前显示 ${matches.length} 个`;
+  const filtered=threads.filter(t=>($('show-archived').checked || !t.archived) && (t.title+' '+t.id).toLocaleLowerCase().includes(term));
+  filtered.sort((a,b)=>(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0));
+  const matches=term || showAllThreads ? filtered : filtered.slice(0,10);
+  $('thread-count').textContent=`已读取 ${threads.length} 个本地对话 · 当前显示 ${matches.length} / ${filtered.length} 个`;
+  $('show-more-threads').hidden=Boolean(term) || filtered.length<=10;
+  $('show-more-threads').textContent=showAllThreads ? '只看最近 10 个' : `显示全部 ${filtered.length} 个`;
+  $('show-more-threads').setAttribute('aria-expanded',String(showAllThreads));
   const buttons=matches.map(t=>{
     const button=node('button','thread-option'); button.type='button'; button.dataset.threadId=t.id;
     const marker=node('span','selection-marker','已选中'); marker.hidden=true;
@@ -267,6 +273,7 @@ async function openChooser(id='') {
   const generation=++pickerGeneration;
   pickerView(false);
   $('manual-selection').open=false;
+  showAllThreads=false;
   $('thread-id').value=id; invalidateCheck(); updateSelection(); $('search').value=''; $('thread-error').textContent='';
   $('thread-options').replaceChildren(node('p','meta','正在读取全部本地对话…'));
   $('thread-count').textContent='正在读取完整列表（包含后续分页）';
@@ -368,6 +375,7 @@ $('refresh').addEventListener('click',()=>refresh(true));
 $('choose-task').addEventListener('click',()=>openChooser());
 $('close-dialog').addEventListener('click',()=>$('task-dialog').close());
 $('search').addEventListener('input',renderThreads);
+$('show-more-threads').addEventListener('click',()=>{showAllThreads=!showAllThreads;renderThreads();});
 $('show-archived').addEventListener('change',renderThreads);
 $('thread-id').addEventListener('input',()=>{ invalidateCheck(); updateSelection(); });
 $('task-dialog').addEventListener('close',()=>{ pickerGeneration+=1; invalidateCheck(); });

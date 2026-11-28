@@ -12,7 +12,7 @@ import time
 import uuid
 
 from .policy import decide, fingerprint
-from .runtime import WINDOWS_PIPE, codex_binary, platform_name, windows_package_version
+from .runtime import WINDOWS_NO_WINDOW, WINDOWS_PIPE, codex_binary, platform_name, windows_package_version
 
 MAX_FRAME = 32 * 1024 * 1024
 # Bilingual so the model handles both Chinese and English conversations correctly.
@@ -54,7 +54,8 @@ def check_version(app_path, system=None):
             raise AppError('找不到 Windows Codex App 的 codex.exe；请先启动一次 Codex App')
         try:
             result = subprocess.run([str(binary), '--version'], capture_output=True, text=True,
-                                    timeout=5, stdin=subprocess.DEVNULL)
+                                    timeout=5, stdin=subprocess.DEVNULL,
+                                    creationflags=WINDOWS_NO_WINDOW)
             cli_version = result.stdout.strip().removeprefix('codex-cli ').strip()
             app_version = windows_package_version()
         except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
@@ -88,7 +89,8 @@ def open_selected_thread(app_path, thread_id, system=None):
                ['/usr/bin/open', '-g', '-a', str(app_path), 'codex://threads/' + target])
     subprocess.run(command,
                    check=True, timeout=5, stdin=subprocess.DEVNULL,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   creationflags=WINDOWS_NO_WINDOW if system == 'windows' else 0)
 
 
 class WindowsPipe:

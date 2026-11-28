@@ -12,6 +12,8 @@ import time
 from urllib.parse import urlsplit, parse_qs
 import uuid
 
+from .runtime import WINDOWS_NO_WINDOW
+
 STATIC = Path(__file__).with_name('static')
 ASSETS = {'/': ('index.html', 'text/html; charset=utf-8'),
           '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
@@ -56,7 +58,8 @@ class Backend:
         try:
             result = subprocess.run(cmd, cwd=Path(__file__).resolve().parent.parent,
                                     env=dict(os.environ, PYTHONIOENCODING='utf-8'),
-                                    capture_output=True, encoding='utf-8', timeout=65)
+                                    capture_output=True, encoding='utf-8', timeout=65,
+                                    creationflags=WINDOWS_NO_WINDOW)
         except subprocess.TimeoutExpired:
             # start may already have spawned a watcher. Never retry a mutation here.
             raise APIError('操作超时，结果未确认。请刷新监控记录；不要重复点击开启。', 504)

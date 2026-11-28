@@ -47,7 +47,7 @@ class SourceReleaseTests(unittest.TestCase):
     def test_windows_launcher_works_outside_repository(self):
         with tempfile.TemporaryDirectory() as outside:
             result = subprocess.run(['cmd.exe', '/d', '/s', '/c', str(ROOT / 'resume.cmd'), '--help'],
-                                    cwd=outside, text=True, capture_output=True, timeout=10)
+                                    cwd=outside, encoding='utf-8', capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Codex App', result.stdout)
 

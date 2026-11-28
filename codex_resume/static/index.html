@@ -60,6 +60,7 @@
     <div class="picker-toolbar"><label class="confirmation"><input id="show-archived" type="checkbox"><span>显示已归档对话</span></label><p id="thread-count" class="meta" role="status"></p></div>
 
     </div><div id="thread-options" class="thread-options" aria-label="本地对话"></div>
+    <button id="show-more-threads" class="text-button" type="button" aria-controls="thread-options" hidden>显示全部对话</button>
     <form id="check-form"><details id="manual-selection" class="manual-selection"><summary>使用会话编号（高级）</summary><p class="field-help">仅用于精确定位或排查问题。正常使用时直接从列表选择对话即可。</p><label for="thread-id">会话 UUID</label><input id="thread-id" type="text" required autocomplete="off" spellcheck="false" placeholder="粘贴完整的会话编号"></details><button class="button secondary" type="submit" id="check-button" hidden>检查任务</button></form>
     </div><div id="task-details" hidden>
     <div id="selected-task" class="selected-task" role="status" hidden><span class="pill">当前选中</span><strong id="selected-title"></strong></div>

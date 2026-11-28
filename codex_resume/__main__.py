@@ -11,7 +11,7 @@ from .app import AppError, Desktop, check_version, open_selected_thread
 from .controller import Controller
 from .policy import quota_status
 from .rpc import ReadOnlyServer
-from .runtime import codex_binary, default_app_path, discover_app_path, platform_name, process_exists
+from .runtime import WINDOWS_NO_WINDOW, codex_binary, default_app_path, discover_app_path, platform_name, process_exists
 from .store import Store
 from .tasks import inspect_task, list_conversations, read_stored_thread, stored_assessment
 
@@ -100,12 +100,14 @@ def notify_user(thread_id, status, reason):
                 subprocess.run(
                     [shell, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
                     check=False, timeout=12, stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=WINDOWS_NO_WINDOW)
             else:
                 # msg.exe: visible only when the user is logged in on the console session.
                 subprocess.run(['msg', '*', f'{title}\n{body}'],
                                check=False, timeout=5, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               creationflags=WINDOWS_NO_WINDOW)
         else:
             subprocess.run(['/usr/bin/osascript',
                             '-e', 'on run argv',

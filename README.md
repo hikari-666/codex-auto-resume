@@ -1,413 +1,68 @@
-<p align="center">
-  <img src="codex_resume/static/icon.svg" width="96" alt="Codex Auto Resume logo">
-</p>
+<p align="center"><img src="codex_resume/static/icon.svg" width="80" alt="Upstream Codex Auto Resume icon"></p>
 
-<h1 align="center">Codex Auto Resume</h1>
+# Codex Auto Resume · Personal customization source showcase
 
-<p align="center">
-  <strong>Let long-running Codex tasks continue after your usage limit naturally resets.</strong>
-</p>
+**Source showcase only.** This is hikari-666's personal customization record of [progressrdx/codex-auto-resume](https://github.com/progressrdx/codex-auto-resume). It preserves local changes for future manual comparison with upstream. This fork is not a distribution project and provides no installer, download package, or automatic update workflow.
 
-<p align="center">
-  A local, safety-first companion for one explicitly selected task in the Codex desktop app.
-</p>
+[简体中文](README.zh-CN.md) · [Customizations](#preserved-customizations) · [Windows source references](examples/windows/README.md) · [MIT license](LICENSE)
 
-<p align="center">
-  <a href="https://github.com/progressrdx/codex-auto-resume/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/progressrdx/codex-auto-resume/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Python 3.9+" src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white">
-  <img alt="macOS and Windows" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-111111">
-  <img alt="Local only" src="https://img.shields.io/badge/runtime-local--only-12695c">
-  <img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-12695c">
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-12695c"></a>
-  <a href="https://github.com/progressrdx/codex-auto-resume/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/progressrdx/codex-auto-resume?style=flat"></a>
-</p>
+## Snapshot scope
 
-<p align="center">
-  <a href="README.zh-CN.md">简体中文</a> ·
-  <a href="#quick-start">Quick Start</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#safety-model">Safety</a> ·
-  <a href="#faq">FAQ</a>
-</p>
+Existing upstream source, launchers, tests, and useful behavior are preserved. Customizations focus on Windows background windows, dashboard access, and recent conversation selection. Installation, update, download, and promotional entry points have been removed from this page.
 
----
+Before this cleanup, this repository already used `e5cc1a8` (upstream v0.3.6). The active local customization originated from `13190e0` (v0.3.5); its seven-file customization patch was transferred here in the preceding work. This cleanup does not synchronize a new upstream version. The repository records the customizations on its existing base; it is not a file-for-file mirror of the active local directory and does not mean the running service has been upgraded.
 
-When a long Codex task hits a usage limit, the work can stop even though the task itself is unfinished. Codex Auto Resume watches one task you explicitly choose, waits for the real usage window to reset, re-checks the task, and starts the next turn in the original conversation.
+## Preserved customizations
 
-It does **not** switch accounts, buy credits, redeem resets, approve tool calls, create replacement conversations, or take over every unfinished task.
+| Customization | Existing behavior | Source |
+| --- | --- | --- |
+| Hidden Windows child processes | `CREATE_NO_WINDOW` for version discovery, read-only App queries, notifications, and Web command calls reduces background console flashes | `codex_resume/runtime.py`, `app.py`, `rpc.py`, `__main__.py`, `web.py` |
+| Recent conversation selection | Show the 10 most recently updated conversations by default; expand all; search the full list while retaining the archive filter | `codex_resume/static/app.js`, `index.html` |
+| Dashboard after Windows login | The existing local scheduled task starts the Web service without a console window; no conversation is automatically enrolled | [Windows source references](examples/windows/README.md) |
+| Desktop entry and automatic connection | Open the browser without a console window; read and validate this service run's local credential before connecting | `examples/windows/web-control.ps1`, `web-open.vbs` |
+| Matching desktop icon | Use the upstream dashboard icon style for the desktop entry | [ICO asset](docs/assets/relay.ico) |
 
-> [!IMPORTANT]
-> On macOS `26.1117.41037`, the plugin cannot currently resume work in the original desktop conversation. [Desktop compatibility details](docs/latest-compatibility-check.md).
->
-> This is an unofficial, experimental project.
+Windows examples preserve the existing local scripts with sanitized paths. They contain no installer or task registration. Private task definitions, shortcut files, and runtime data are excluded. See the [script notes and limitations](examples/windows/README.md).
 
-## Preview
+## Preserved upstream behavior and boundaries
 
-<p align="center">
-  <img src="docs/assets/dashboard.png" alt="Codex Auto Resume local dashboard showing synthetic quota and task data" width="100%">
-</p>
+- The Web dashboard and CLI retain the same guarded entry point. Python runtime logic uses the standard library.
+- Each monitored task requires explicit selection of its exact UUID and a state check. Continuation waits for actual usage windows to reset and stays in the original conversation.
+- Cumulative budgets, cancellation, process locks, and persistent deduplication remain. Uncertain delivery stops automation without resending.
+- Task and permission checks remain. Approval requests, user input, normal completion, other errors, and missing required state do not trigger automatic continuation.
+- The Web server remains bound to `127.0.0.1` with a fresh random credential per run. No account switching, paid/reset workarounds, automatic approvals, or enrollment of every unfinished conversation was added.
+- macOS source is preserved; local Windows checks do not establish macOS compatibility. The upstream [desktop](docs/latest-compatibility-check.md) and [Windows](docs/windows-compatibility.md) compatibility notes remain historical records, not current guarantees.
 
-<p align="center"><sub>The screenshot uses isolated synthetic data. It contains no account or conversation information.</sub></p>
+Closing a browser does not stop a watcher. Starting the dashboard at login does not automatically restore all monitoring. The computer must remain logged in, online, and awake; sleep, hibernation, or loss of power prevents a guarantee of immediate continuation.
 
-## Why this project
+## Source map
 
-- **Continue in the original task** — preserve the conversation, model, reasoning settings, permissions, and working directory.
-- **Local by design** — no hosted backend, domain, cloud database, or separate tool account.
-- **One task at a time** — the user explicitly selects the task; titles and “latest task” guesses are never enough to authorize monitoring.
-- **Fail closed** — normal completion, approval prompts, user input, incompatible App protocols, and uncertain delivery stop automation.
-- **Persistent safeguards** — budgets, cancellation, process locks, and deduplication survive restarts.
-- **UI and CLI** — use the local browser dashboard or the same guarded commands directly.
-- **No runtime packages** — the product uses only Python's standard library.
-
-## Quick Start
-
-### Requirements
-
-- macOS, or Windows 11
-- Python 3.9 or newer
-- The Codex desktop app installed, signed in, and kept open
-- Default path: macOS `/Applications/ChatGPT.app`; the Windows engine is auto-detected under `%LOCALAPPDATA%\OpenAI\Codex\bin\`, including the newer `<hash>` subdirectory layout. A running engine is preferred only when its process tree belongs to the App, and `--app` overrides detection entirely
-
-Run the Windows version from native PowerShell or Command Prompt, not from inside WSL. This helper connects to the native Windows Codex App named pipe. The Codex Windows App itself supports native Windows and optional WSL workspaces, but those are different execution environments.
-
-The plugin uses the interfaces provided by the desktop app. A version change alone does not require a plugin update. After a disconnection, the watcher keeps the selected task and checks its state, quota, and remaining resume budget when it reconnects.
-
-### Let Codex start it for you (recommended for beginners)
-
-After cloning the repository, open the `codex-auto-resume` folder as a project in the Codex desktop app, create a task in that project, and paste this prompt:
-
-```text
-Read README.md, AGENTS.md, and .agents/skills/codex-auto-resume/SKILL.md first.
-Check that this computer meets the requirements. Use ./resume on macOS and
-.\resume.cmd on Windows. Run doctor first; if the read-only check succeeds,
-run web and keep the local server running.
-Tell me the exact dashboard URL and the connection credential printed by that
-same server process. Do not select, start, stop, or manage any Codex task until
-I explicitly choose one exact task.
-```
-
-Codex can run the checks and start the local server. Depending on your Codex permission settings, it may ask you to approve the terminal commands. Review the command and approve only the project-local operation you expect.
-
-When startup succeeds, Codex will report output similar to:
-
-```text
-控制台地址：http://127.0.0.1:8765/
-连接凭据：Jr7...the rest of this run's random value
-```
-
-Open the dashboard URL in a browser on the same computer, paste that credential, and click **连接**. The credential is created locally by `./resume web` (or `.\resume.cmd web` on Windows); it is **not** an OpenAI API key, ChatGPT password, Codex account token, or GitHub token. You do not obtain it from any website or account settings.
-
-> [!NOTE]
-> A new random credential is generated every time the Web server starts. It is printed only in that server's terminal output and works only while that process is running. Restarting `./resume web` invalidates the old value. If it is accidentally exposed, stop the Web server with `Control-C` and start it again to rotate the credential.
-
-After the dashboard is connected, you can ask Codex to discover tasks without enrolling any of them:
-
-```text
-Run the list command for this system (./resume list on macOS or .\resume.cmd list
-on Windows) and show me the available local Codex tasks. Do not enroll
-anything. I will choose the exact task first.
-```
-
-After you choose one exact task, ask Codex to check it. Starting monitoring is a separate action and requires your explicit confirmation:
-
-```text
-Run the read-only check for task <TASK_UUID> and explain the result. Do not
-start monitoring yet.
-```
-
-If the result contains `canMonitor: true` and you want to proceed:
-
-```text
-Start monitoring only task <TASK_UUID> with the default cumulative resume
-budget. Do not manage any other task and do not approve requests for me.
-```
-
-You can also select and confirm the same task yourself in the dashboard. Codex Auto Resume never treats discovery or a successful read-only check as permission to start monitoring.
-
-### Manual setup
-
-#### 1. Clone
-
-```bash
-git clone https://github.com/progressrdx/codex-auto-resume.git
-cd codex-auto-resume
-```
-
-#### 2. Check the local connection
-
-macOS:
-
-```bash
-./resume doctor
-```
-
-Windows (PowerShell or Command Prompt):
-
-```powershell
-.\resume.cmd doctor
-```
-
-`doctor` is read-only. It reports the local connection and usage read separately, without running a model or selecting a task. A live check of the selected task determines whether it can continue.
-
-#### 3. Start the local dashboard
-
-macOS:
-
-```bash
-./resume web
-```
-
-Windows:
-
-```powershell
-.\resume.cmd web
-```
-
-The terminal prints a local URL and a new random connection credential. This credential is generated by the local process at startup; it does not come from OpenAI, ChatGPT, Codex, or GitHub:
-
-```text
-控制台地址：http://127.0.0.1:8765/
-连接凭据：<random credential for this run>
-```
-
-Open the URL on the same computer and paste the credential into the page. Copy it from the terminal running the Web server (or from Codex's report of that exact terminal output). The server only listens on `127.0.0.1`; it is not exposed to your LAN or the internet.
-
-## Using the dashboard
-
-1. Connect with the credential printed by `./resume web`.
-2. Review the five-hour and weekly usage windows.
-3. Choose **托管长任务** and select one local Codex conversation.
-4. Let the read-only check confirm whether that exact task can be monitored.
-5. Review the cumulative resume budget—the default maximum is 3—and confirm enrollment.
-6. Use **停止监控** whenever you want to cancel future continuations.
-
-Stopping monitoring does not interrupt work already running in Codex and cannot retract a message already accepted by the App. Closing the browser or the Web server also does not stop an already launched watcher.
-
-## CLI usage
-
-The dashboard calls the same guarded entry point. You can use it directly:
-
-The examples below use macOS's `./resume`. On Windows, replace that prefix with `.\resume.cmd`; all remaining arguments are identical.
-
-```bash
-# Discover local conversations; this does not enroll them.
-./resume list
-
-# Read-only eligibility check for one exact UUID.
-./resume check <TASK_UUID>
-
-# Start one watcher with the default cumulative budget of 3.
-./resume start <TASK_UUID>
-
-# Inspect persisted watcher records.
-./resume status
-
-# Cancel future continuations for that task.
-./resume stop <TASK_UUID>
-```
-
-To deliberately choose a different cumulative limit:
-
-```bash
-./resume start <TASK_UUID> --max-resumes 5
-```
-
-If the account reports more than one usage bucket, specify the intended bucket explicitly:
-
-```bash
-./resume start <TASK_UUID> --limit-id codex
-```
-
-The tool never guesses between multiple buckets.
-
-## How it works
-
-```mermaid
-flowchart LR
-    A[Explicitly selected task] --> B[Read live task state]
-    B -->|Running| C[Keep watching]
-    B -->|Structured usage-limit failure| D[Read real reset windows]
-    B -->|Completed, interrupted, approval, input, or other error| X[Stop safely]
-    D --> E[Wait for the later exhausted window]
-    E --> F[Re-read quota and task]
-    F -->|Still eligible and quota available| G[Persist send intent]
-    F -->|State changed or quota unavailable| C
-    G --> H[Start one fixed continuation turn]
-    H -->|Confirmed new turn| C
-    H -->|Delivery uncertain| X
-```
-
-The continuation text is fixed in the source. The Web API cannot submit an arbitrary prompt, shell command, App RPC method, approval decision, or account mutation.
-
-## What triggers a continuation
-
-The watcher only waits for a reset when the latest relevant turn contains structured `UsageLimitExceeded` evidence. It does not use fuzzy text such as “quota”, “continue”, or “limit” as proof.
-
-The watcher stops or refuses enrollment when it sees, among other conditions:
-
-- normal completion;
-- manual interruption;
-- an empty or archived conversation;
-- a request for user input or approval;
-- a non-usage-limit error;
-- an incompatible App protocol or incomplete required state;
-- a changed task fingerprint, model, permissions, working directory, or goal;
-- an existing uncertain-delivery record;
-- an exhausted cumulative resume budget.
-
-## Safety model
-
-| Boundary | Behavior |
+| Location | Purpose |
 | --- | --- |
-| Task ownership | Only one explicitly selected UUID is managed. No fuzzy “latest task” enrollment. |
-| App connection | Uses the installed App and its existing login. It does not read or export account tokens. |
-| Approvals | Never accepts or bypasses approval, permission, or user-input requests. |
-| Quota | Waits for natural reset data returned by the account. No reset credits or account switching. |
-| Dispatch | Re-validates immediately before sending and persists intent before the one allowed attempt. |
-| Uncertainty | If delivery cannot be confirmed, monitoring stops and automatic retry is forbidden. |
-| Deduplication | A process lock and persistent ledger prevent duplicate watchers and repeated sends. |
-| Browser access | Fixed to `127.0.0.1`, authenticated by a per-run random credential, with no CORS. |
-| Stored data | UUIDs, fingerprints, status, budget, deduplication markers, and short local logs only. |
+| `codex_resume/` | Runtime logic and customized dashboard |
+| `resume`, `resume.cmd`, `resume.ps1` | Preserved original launchers |
+| `.agents/skills/codex-auto-resume/`, `AGENTS.md` | Existing operating and development boundaries |
+| `examples/windows/` | Sanitized local launch script references, not installers |
+| `tests/`, `.github/workflows/ci.yml` | Isolated checks without real business tasks or Release publishing |
+| `docs/`, `CHANGELOG.md`, `RELEASE_PLAN.md` | Assets and preserved upstream history, not a release plan for this fork |
 
-State is stored in `~/.codex-auto-resume/` with permissions limited to the current user. Full conversations, source code, account tokens, and raw private query errors are not stored.
+## Offline checks
 
-## Configuration
+Development checks from the source directory:
 
-Global options go before the subcommand; Web options go after `web`.
-
-| Need | Example |
-| --- | --- |
-| Different local port | `./resume web --port 9000` |
-| Different App location | `./resume --app "/Applications/Your App.app" web` |
-| Different Codex home | `./resume --home /path/to/.codex web` |
-| Different state directory | `./resume --state-dir /private/path web` |
-| Specific Python executable | `PYTHON_BIN=/path/to/python3 ./resume web` |
-
-Windows custom path example: `.\resume.cmd --app "C:\path\to\codex.exe" web`. This is normally unnecessary because the current user's default App path is detected automatically.
-
-There is intentionally no option to bind the dashboard to `0.0.0.0`, a LAN address, or a public host.
-
-## Updating
-
-At a safe point, stop any monitored task you intend to upgrade, then run:
-
-```bash
-git pull
-./resume doctor
-./resume web
-```
-
-On Windows, use `git pull`, `.\resume.cmd doctor`, and `.\resume.cmd web`.
-
-Updating the checkout does not clear the persistent budget or deduplication ledger. Restarting the Web server rotates the browser credential. Running watchers do not hot-reload new source code.
-
-## Usage limits
-
-Reset times depend on the signed-in account. The plugin reads the quota again after the expected reset time. An incompatible desktop interface, a pending approval, or an uncertain delivery stops automatic continuation.
-
-## Troubleshooting
-
-<details>
-<summary><strong>The App connection or protocol is incompatible</strong></summary>
-
-App/CLI version numbers do not block use. Incompatible protocols or incomplete required state still stop automation. Open an issue with the App version, build number, and a redacted error summary; do not include tokens, full conversations, or private logs.
-</details>
-
-<details>
-<summary><strong>The dashboard cannot connect</strong></summary>
-
-Keep the Web server process running, use the exact URL it printed, and paste the credential from the same run. A credential from an earlier server process is intentionally invalid. On Windows, start it with `.\resume.cmd web`.
-</details>
-
-<details>
-<summary><strong>A task cannot be enrolled</strong></summary>
-
-Run `./resume check <TASK_UUID>`. Completed, archived, interrupted, empty, approval-blocked, or user-input-blocked tasks are intentionally ineligible.
-</details>
-
-<details>
-<summary><strong>A send result is uncertain</strong></summary>
-
-Do not retry automatically and do not delete the state directory to bypass the protection. Inspect the original Codex conversation and local status first. The conservative stop is part of the deduplication design.
-</details>
-
-<details>
-<summary><strong>Port 8765 is already in use</strong></summary>
-
-Use another loopback port, for example `./resume web --port 9000`.
-</details>
-
-## Development
-
-No dependency installation is required for the product or its checked-in tests:
-
-```bash
-python3 -m unittest discover -s tests -v
-python3 -m compileall -q codex_resume
+```text
+python -m unittest discover -s tests -v
 node --test tests/test_ui.cjs
 node --check codex_resume/static/app.js
-python3 scripts/verify_release.py
+python scripts/verify_release.py
 ```
 
-The tests use synthetic messages, loopback HTTP, and temporary databases. They do not send to a real task.
+These checks use fake App services, temporary databases, and loopback HTTP. They do not send continuation messages to real tasks. Syntax checks and isolated tests do not establish a successful real quota-reset cycle. This cleanup does not restart the active service or change monitoring, login startup, or Codex configuration.
 
-Repository layout:
+## Attribution, assets, and license
 
-```text
-codex_resume/                 Python core and local Web UI
-tests/                        isolated Python and browser tests
-.agents/skills/               repository-level Codex skill
-scripts/verify_release.py     version and tracked-file hygiene check
-resume                        dependency-free launcher
-resume.cmd / resume.ps1       native Windows launchers
-```
-
-## Contributing
-
-Bug reports and focused pull requests are welcome. Before opening an issue:
-
-- reproduce with the latest `main` branch;
-- include the App version and the exact command category;
-- redact task UUIDs, conversation content, filesystem paths, credentials, and account data;
-- never use a real business task to demonstrate a write-path bug.
-
-For safety-sensitive changes, add an isolated regression test and preserve runtime protocol checks, cancellation, budgets, deduplication, and the “uncertain means no retry” rule.
-
-## FAQ
-
-### Does this bypass Codex usage limits?
-
-No. It waits for the account's natural reset and re-checks the real limit state.
-
-### Does it need a server or domain?
-
-No. Everything runs locally on the same computer as the Codex desktop app.
-
-### Will closing the terminal stop monitoring?
-
-Closing the terminal that launched a watcher does not stop that watcher. Closing the Web server only removes the dashboard. Restarting the computer requires starting monitoring again.
-
-### Can it monitor every unfinished task?
-
-No. This is intentionally out of scope. Each task must be explicitly selected and checked.
-
-### Does a completed turn prove the whole job is finished?
-
-No. The tool manages turn continuation, not business-level acceptance or final verification.
-
-## Support the project
-
-If Codex Auto Resume is useful to you:
-
-- ⭐ Star the repository so more Codex users can discover it.
-- 🐛 Open a focused issue with a safe reproduction.
-- 🔗 Share the project with developers who run long Codex tasks.
-- 🧪 Contribute isolated compatibility tests for new App versions.
-
-## License
-
-Codex Auto Resume is available under the [MIT License](LICENSE).
-
-<p align="center">
-  <strong>Keep the work in Codex. Let the waiting happen locally.</strong>
-</p>
+- Original project and author: [progressrdx/codex-auto-resume](https://github.com/progressrdx/codex-auto-resume), progressrdx. Original commit history and the copyright notice in [MIT LICENSE](LICENSE) are preserved.
+- Fork customization maintainer: hikari-666. Custom changes use the same MIT license.
+- `codex_resume/static/icon.svg` and `docs/assets/dashboard.png` come from upstream. The screenshot contains synthetic data and illustrates the upstream UI, not the current local customization.
+- `docs/assets/relay.ico` was converted from the upstream SVG for the desktop icon reference, with the same source and license.
+- Local credentials, account passwords, conversations, real task UUIDs, runtime logs, state databases, and personal configuration are excluded. Runtime connection credentials remain in the protected local environment.

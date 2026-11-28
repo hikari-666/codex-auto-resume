@@ -50,7 +50,7 @@ class SourceLaunchTests(unittest.TestCase):
         self.assertEqual(command[:3], ['/usr/bin/python3', '-m', 'codex_resume'])
         self.assertEqual(command[-2:], ['--limit-id', 'codex'])
         self.assertIsNone(env)
-        self.assertEqual(cwd.name, 'codex-auto-resume')
+        self.assertEqual(cwd, Path(__file__).resolve().parent.parent)
 
     @patch.dict(os.environ, {'LOCALAPPDATA': r'C:\Users\test\AppData\Local'})
     def test_windows_defaults_to_relocated_bundled_cli(self):
