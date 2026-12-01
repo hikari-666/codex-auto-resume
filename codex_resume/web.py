@@ -60,7 +60,7 @@ class Backend:
         cmd += ['--state-dir', str(self.args.state_dir), *parts]
         try:
             result = subprocess.run(cmd, cwd=Path(__file__).resolve().parent.parent,
-                                    env=dict(os.environ, PYTHONIOENCODING='utf-8'),
+                                    env=dict(os.environ, PYTHONIOENCODING='utf-8', USERPROFILE=os.environ.get('USERPROFILE', ''), LOCALAPPDATA=os.environ.get('LOCALAPPDATA', ''), APPDATA=os.environ.get('APPDATA', ''), HOMEDRIVE=os.environ.get('HOMEDRIVE', ''), HOMEPATH=os.environ.get('HOMEPATH', '')),
                                     capture_output=True, encoding='utf-8', timeout=65,
                                     creationflags=WINDOWS_NO_WINDOW)
         except subprocess.TimeoutExpired:
@@ -68,6 +68,12 @@ class Backend:
             raise APIError('操作超时，结果未确认。请刷新监控记录；不要重复点击开启。', 504)
         if result.returncode:
             message = result.stderr.strip()
+            # Diagnostic: log the raw failure so we can see what broke
+            try:
+                diag_path = Path(self.args.state_dir) / 'last-check-error.txt'
+                diag_path.write_text(result.stderr, encoding='utf-8', errors='replace')
+            except Exception:
+                pass
             if not message or len(message) > 300 or 'Traceback' in message:
                 message = '操作未成功。请检查 App 是否打开、任务是否可读取，以及本机工具日志。'
             raise APIError(message, 409)
@@ -187,13 +193,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass  # No URLs, titles, credentials or request bodies in access logs.
 
-    def send(self, status, body, content_type='application/json; charset=utf-8'):
+    def send(self, status, body, content_type='application/json; charset=utf-8', cache='no-store'):
         if not isinstance(body, bytes):
             body = json.dumps(body, ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', cache)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
         self.send_header('Referrer-Policy', 'no-referrer')
@@ -253,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
             self.guard(path.path.startswith('/api/'))
             if path.path in ASSETS and not path.query:
                 filename, content_type = ASSETS[path.path]
-                self.send(200, (STATIC / filename).read_bytes(), content_type)
+                self.send(200, (STATIC / filename).read_bytes(), content_type, cache='no-cache')
                 return
             if path.path == '/api/watches':
                 value = self.server.backend.watches()

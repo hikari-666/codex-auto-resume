@@ -60,7 +60,11 @@ def _require_selected_thread(thread, thread_id):
 def read_stored_thread(server, thread_id):
     """Read the newest persisted turn using the thread's declared history mode."""
     params = {'threadId': thread_id}
-    thread = server.query('thread/read', params).get('thread')
+    try:
+        thread = server.query('thread/read', params).get('thread')
+    except Exception:
+        # The App may not have this thread cached locally.
+        return {'id': thread_id, 'turns': None}
     _require_selected_thread(thread, thread_id)
     if thread.get('ephemeral') is not False:
         return thread
