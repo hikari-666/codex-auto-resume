@@ -26,6 +26,10 @@ class Engine:
     def read(self, _server, _thread_id):
         return self.thread
 
+    def stillborn(self):
+        """The queued message started a turn that was killed immediately."""
+        self.thread = dict(self.thread, turns=[{'id': 'turn-dead', 'status': 'interrupted'}])
+
     def ready_now(self):
         """Simulate the queued message actually starting a new turn."""
         self.thread = dict(self.thread, turns=[{'id': 'turn-2', 'status': 'inProgress'}])
@@ -99,6 +103,17 @@ class ResumeTests(unittest.TestCase):
             receipt = desktop().resume(THREAD, baseline, 'msg')
         self.assertEqual(queue.call_count, 1)
         self.assertEqual(receipt, 'turn-2')
+
+    def test_a_turn_that_dies_immediately_is_not_reported_as_delivered(self):
+        engine = Engine()
+        with patch('codex_resume.persisted.ReadOnlyServer'), \
+                patch('codex_resume.persisted.read_stored_thread', side_effect=engine.read), \
+                patch('codex_resume.persisted.time.sleep'), \
+                patch('codex_resume.persisted.queue_continuation',
+                      side_effect=lambda *a, **k: engine.stillborn()):
+            baseline = fingerprint(desktop().snapshot(THREAD))
+            with self.assertRaisesRegex(Exception, '未生效'):
+                desktop().resume(THREAD, baseline, 'msg')
 
     def test_queue_without_a_new_turn_is_reported_as_unconfirmed(self):
         engine = Engine()
@@ -211,6 +226,34 @@ class ControllerWiringTests(unittest.TestCase):
         self.assertFalse(self.controller().step())
         self.assertEqual(queue.call_count, 1)
         self.assertEqual(self.store.get(THREAD)['status'], 'uncertain')
+
+
+class ExecutorGateTests(unittest.TestCase):
+    """A CLI without a complete package must not be asked to send."""
+
+    def setUp(self):
+        import codex_resume.persisted as persisted
+        persisted._EXECUTOR_READY.clear()
+        self.addCleanup(persisted._EXECUTOR_READY.clear)
+
+    def test_queue_is_refused_before_touching_the_thread(self):
+        missing = SimpleNamespace(
+            returncode=1, stdout='',
+            stderr='Error: this CLI has no complete local package; install a packaged Codex CLI')
+        with patch('codex_resume.persisted.subprocess.run', return_value=missing) as run, \
+                patch('codex_resume.persisted.codex_binary', return_value=Path('C:/app/codex.exe')):
+            with self.assertRaisesRegex(Exception, '没有完整本地包'):
+                queue_continuation(Path('C:/app'), Path('/home'), THREAD, 'hello')
+        self.assertEqual(run.call_count, 1)
+        self.assertNotIn('queue', run.call_args.args[0])
+
+    def test_a_started_daemon_lets_the_queue_command_run(self):
+        ready = SimpleNamespace(returncode=0, stdout='', stderr='')
+        with patch('codex_resume.persisted.subprocess.run', return_value=ready) as run, \
+                patch('codex_resume.persisted.codex_binary', return_value=Path('C:/app/codex.exe')):
+            queue_continuation(Path('C:/app'), Path('/home'), THREAD, 'hello')
+        self.assertEqual(run.call_count, 2)
+        self.assertIn('queue', run.call_args.args[0])
 
 
 class QueueCommandTests(unittest.TestCase):

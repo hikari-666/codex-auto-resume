@@ -1,5 +1,19 @@
 # 版本记录
 
+## 未发布 — 降级发送在本机被证实不可用，改为发送前拒绝
+
+2026-12-02 03:58:24 的真实触发给出了确定结论：
+
+- watcher 按预期在额度重置后发送，日志写入 `resumed`（03:58:38），新轮次 `01a23330` 也确实出现了。
+- 但该轮次立刻变成 `interrupted`。原因是 `codex app-server daemon start` 对 App 内置 CLI 返回「this CLI has no complete local package」：包内引擎没有完整包，起不了持久执行器，`codex queue` 创建的轮次会随 CLI 退出而被杀掉。
+- 实测即使不加 `--resume`，`codex queue` 同样会创建一个立即中断的轮次。
+
+因此降级发送现在**在发送前**就会检查执行器：`ensure_executor()` 调用 `app-server daemon start`，遇到「no complete local package」直接拒绝，不再往用户对话里写死轮次。
+
+同时修正一处误报：验证循环原本只要出现新轮次就算送达，现在会把状态为 `interrupted` 的新轮次判为「未生效」，由控制器按结果未确认处理。
+
+要让降级发送真正可用，需要一个能提供 daemon 的完整 CLI 包（例如独立安装的 Codex CLI），再用 `--app` 指向它。
+
 ## 未发布 — 托管进程常驻一个只读引擎
 
 - 降级模式下 watcher 每 30 秒一步，原实现每步都开关一个只读引擎（各约 0.4s / 1.3s）。现在整个托管周期共用同一个引擎，读取失败时丢弃并在下一步重建。
