@@ -15,6 +15,7 @@ It deliberately trades away live verification, and callers must opt in:
   resume never runs, so the returned turn id is an intent marker, not a
   receipt. The ledger claim on the failed turn still prevents a second send.
 """
+import contextlib
 import os
 import subprocess
 import time
@@ -62,20 +63,55 @@ class PersistedDesktop:
     """Interface-compatible stand-in for `Desktop` without the desktop pipe."""
 
     def __init__(self, home, app_path, timeout=12, system=None,
-                 verify_timeout=VERIFY_TIMEOUT, verify_interval=VERIFY_INTERVAL):
+                 verify_timeout=VERIFY_TIMEOUT, verify_interval=VERIFY_INTERVAL,
+                 persistent=False):
         self.home, self.app_path, self.timeout = home, app_path, timeout
         self.system = system or platform_name()
         self.verify_timeout = verify_timeout
         self.verify_interval = verify_interval
+        # A long-running watcher steps every 30s; spawning an engine per step
+        # cost ~1.7s each time. persistent=True keeps one alive until close().
+        self.persistent = persistent
+        self.reader = None
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_args):
+        if not self.persistent:
+            self.close()
         return False
 
+    def close(self):
+        server, self.reader = self.reader, None
+        if server is not None:
+            try:
+                server.__exit__(None, None, None)
+            except Exception:
+                pass
+
+    def _open(self):
+        server = ReadOnlyServer(codex_binary(self.app_path, self.system), self.home)
+        server.__enter__()
+        return server
+
+    @contextlib.contextmanager
+    def _connection(self):
+        """Yield a usable engine, replacing it once if it has gone away."""
+        if not self.persistent:
+            with self._open() as server:
+                yield server
+            return
+        if self.reader is None:
+            self.reader = self._open()
+        try:
+            yield self.reader
+        except Exception:
+            self.close()
+            raise
+
     def snapshot(self, thread_id):
-        with ReadOnlyServer(codex_binary(self.app_path, self.system), self.home) as server:
+        with self._connection() as server:
             return self._state(server, thread_id)
 
     def _state(self, server, thread_id):
@@ -115,7 +151,7 @@ class PersistedDesktop:
         latest turn turns that ambiguity into either a real turn id or an
         explicit failure the caller reports as "unconfirmed".
         """
-        with ReadOnlyServer(codex_binary(self.app_path, self.system), self.home) as server:
+        with self._connection() as server:
             current = self._state(server, thread_id)
             if fingerprint(current) != baseline:
                 raise AppError('等待期间任务或执行设置改变；请重新选择是否接管')

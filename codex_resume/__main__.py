@@ -171,11 +171,17 @@ def serve_watch(args, store):
         store.lock(args.thread, inherited_fd=args.lock_fd)
     app_path = args.app
 
+    shared_desktop = None
+
     def connect_desktop():
-        nonlocal app_path
+        nonlocal app_path, shared_desktop
         app_path = args.app if args.app is not None else discover_app_path()
         if getattr(args, 'unverified_send', False):
-            return PersistedDesktop(args.home, app_path)
+            # Keep one read-only engine for the whole watch: a step every 30s
+            # otherwise pays ~1.7s of engine start/stop each time.
+            if shared_desktop is None:
+                shared_desktop = PersistedDesktop(args.home, app_path, persistent=True)
+            return shared_desktop
         return Desktop(args.home, app_path)
 
     def read_quota():
@@ -198,17 +204,21 @@ def serve_watch(args, store):
                             open_thread=load_original,
                             notify=lambda status, reason: notify_user(args.thread, status, reason))
     previous = None
-    while controller.step():
-        state = store.get(args.thread)
-        status = (state['status'], state['reason'])
-        if status != previous:
-            output({'time': time.time(), 'status': status[0], 'reason': status[1]})
-            previous = status
-        # Small cancellable sleeps; after wake from system sleep step() rechecks everything.
-        for _ in range(30):
-            if not store.get(args.thread)['enabled']:
-                return
-            time.sleep(1)
+    try:
+        while controller.step():
+            state = store.get(args.thread)
+            status = (state['status'], state['reason'])
+            if status != previous:
+                output({'time': time.time(), 'status': status[0], 'reason': status[1]})
+                previous = status
+            # Small cancellable sleeps; after a wake from sleep step() rechecks.
+            for _ in range(30):
+                if not store.get(args.thread)['enabled']:
+                    return
+                time.sleep(1)
+    finally:
+        if shared_desktop is not None:
+            shared_desktop.close()
     state = store.get(args.thread)
     output({'status': state['status'], 'reason': state['reason']})
 

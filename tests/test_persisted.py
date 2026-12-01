@@ -112,6 +112,45 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(queue.call_count, 1)
 
 
+class PersistentReaderTests(unittest.TestCase):
+    """A long-running watcher must not start an engine per step."""
+
+    def test_two_snapshots_reuse_one_engine(self):
+        engine = Engine()
+        with patch('codex_resume.persisted.ReadOnlyServer') as server, \
+                patch('codex_resume.persisted.read_stored_thread', side_effect=engine.read):
+            watcher = PersistedDesktop(Path('/home'), Path('/app'), system='windows',
+                                       persistent=True)
+            watcher.snapshot(THREAD)
+            watcher.snapshot(THREAD)
+            closed_before = server.return_value.__exit__.call_count
+            watcher.close()
+        self.assertEqual(server.call_count, 1)
+        self.assertEqual(closed_before, 0)
+        self.assertEqual(server.return_value.__exit__.call_count, 1)
+
+    def test_a_failed_read_drops_the_engine_for_the_next_step(self):
+        engine = Engine()
+        with patch('codex_resume.persisted.ReadOnlyServer') as server, \
+                patch('codex_resume.persisted.read_stored_thread',
+                      side_effect=[RuntimeError('engine gone')] + [stored()] * 4):
+            watcher = PersistedDesktop(Path('/home'), Path('/app'), system='windows',
+                                       persistent=True)
+            with self.assertRaises(RuntimeError):
+                watcher.snapshot(THREAD)
+            self.assertIsNone(watcher.reader)
+            watcher.snapshot(THREAD)
+        self.assertEqual(server.call_count, 2)
+
+    def test_non_persistent_use_closes_each_time(self):
+        with patch('codex_resume.persisted.ReadOnlyServer') as server, \
+                patch('codex_resume.persisted.read_stored_thread', return_value=stored()):
+            with desktop() as watcher:
+                watcher.snapshot(THREAD)
+        self.assertEqual(server.call_count, 1)
+        self.assertEqual(server.return_value.__exit__.call_count, 1)
+
+
 class ControllerWiringTests(unittest.TestCase):
     """The watcher must reach the CLI send through the degraded adapter."""
 
