@@ -10,7 +10,9 @@ from .app import Desktop, check_version
 from .policy import quota_status
 
 NOTE = '握手与额度诊断不代表所选任务通过了实时续跑检查'
-VERSION_TTL = 300
+# The installation version only changes on an App update; re-reading it
+# costs a PowerShell package query.
+VERSION_TTL = 3600
 
 
 def cached_version(backend):

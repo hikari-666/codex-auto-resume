@@ -156,8 +156,8 @@ def inspect_task(home, app_path, thread_id, list_timeout=55, server=None):
     thread_id = str(uuid.UUID(thread_id))
     # Archiving is a user stop signal, even if the last persisted turn was still
     # in progress. Never navigate to or enroll an archived conversation.
-    with ReadOnlyServer(codex_binary(app_path), home) as server:
-        archived = next((r for r in list_conversations(server, (True,), timeout=list_timeout) if r['id'] == thread_id), None)
+    with _reader(server, app_path, home) as reader:
+        archived = next((r for r in list_conversations(reader, (True,), timeout=list_timeout) if r['id'] == thread_id), None)
     if archived:
         return {'threadId': thread_id, 'title': archived.get('name') or archived.get('preview'),
                 'decision': 'stop', 'canMonitor': False, 'taskState': 'archived',
@@ -202,8 +202,8 @@ def inspect_task(home, app_path, thread_id, list_timeout=55, server=None):
             remaining = deadline - time.monotonic()
             if attempt + 1 < LIVE_REOPEN_ATTEMPTS and remaining > 0:
                 time.sleep(min(LIVE_REOPEN_RETRY_INTERVAL, remaining))
-    with ReadOnlyServer(codex_binary(app_path), home) as server:
-        result = stored_assessment(read_stored_thread(server, thread_id), thread_id)
+    with _reader(server, app_path, home) as reader:
+        result = stored_assessment(read_stored_thread(reader, thread_id), thread_id)
     if navigation_skipped:
         # A saved running turn cannot repair a missing desktop transport,
         # but enrollment still lets the watcher wait for quota resets.

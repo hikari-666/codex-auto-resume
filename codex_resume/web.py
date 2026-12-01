@@ -47,8 +47,8 @@ class Backend:
     # Off by default so any caller (including tests) gets the guarded CLI path.
     # `serve()` opts in, which keeps one read-only engine alive for the console.
     use_in_process = False
-    PREWARM_INTERVAL = 20
-    THREADS_TTL = 25
+    PREWARM_INTERVAL = 60
+    THREADS_TTL = 70
 
     def __init__(self, args):
         self.args = args
@@ -195,6 +195,12 @@ class Backend:
             self.prewarm.start()
 
     def _prewarm(self):
+        # Read the installation metadata once so the first quota view is cheap.
+        try:
+            from .api_probe import cached_version
+            cached_version(self)
+        except Exception:
+            pass
         while True:
             time.sleep(self.PREWARM_INTERVAL)
             with self.threads_lock:
