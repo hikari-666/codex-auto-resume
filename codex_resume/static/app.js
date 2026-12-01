@@ -234,7 +234,9 @@ async function refresh(forceQuota=false) {
     $('watch-updated').textContent='以下是上次读取的记录，不能代表当前状态。';
     for(const button of $('watch-list').querySelectorAll('button')) button.disabled=true;
   })];
-  if(forceQuota || Date.now()-lastQuotaFetch>60000) {
+  // A background tab should not read the account endpoint every minute; the
+  // countdown is client-side, and an explicit refresh always forces a read.
+  if(forceQuota || Date.now()-lastQuotaFetch>300000) {
     lastQuotaFetch=Date.now();
     jobs.push(api('quota').then(value=>{if(current())renderQuota(value);}).catch(e=>{ if(!current())return; $('quota-reason').textContent=`读取失败：${e.message}`; $('quota-updated').textContent='数据可能过期，请刷新'; renderDesktopStatus({ipc:'unknown',ipcReason:'本次检查未完成，桌面通道状态可能已变化，请刷新。'}); }));
   }
