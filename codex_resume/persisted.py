@@ -23,7 +23,7 @@ import time
 from .app import AppError, CONTINUATION
 from .policy import fingerprint
 from .rpc import ReadOnlyServer
-from .runtime import WINDOWS_NO_WINDOW, codex_binary, platform_name
+from .runtime import WINDOWS_NO_WINDOW, _windows_process_table, codex_binary, platform_name
 from .tasks import read_stored_thread
 
 
@@ -50,6 +50,19 @@ def _turn_id(state):
 
 
 _EXECUTOR_READY = {}
+
+
+def app_is_running():
+    """True when the Codex desktop App holds the thread store.
+
+    2026-12-02 实测：App 运行期间，`codex queue --resume` 起始的轮次会在数秒内
+    变成 interrupted；关闭 App 后同一条命令的轮次正常 completed。App 会把不是
+    它自己发起的轮次判为中断，所以发送前必须先排除它。
+    """
+    for _pid, _parent, name in _windows_process_table():
+        if (name or '').lower() == 'chatgpt.exe':
+            return True
+    return False
 
 
 def ensure_executor(app_path, system=None):
@@ -84,6 +97,9 @@ def queue_continuation(app_path, home, thread_id, message, cwd=None, timeout=60)
     ready, detail = ensure_executor(app_path, platform_name())
     if not ready:
         raise AppError(detail)
+    if app_is_running():
+        raise AppError('Codex App 正在运行：它会把外部发起的续跑轮次判为中断。'
+                       '请先关闭 App 再托管，早上再打开查看结果')
     binary = codex_binary(app_path, platform_name())
     command = [str(binary), 'queue', '--thread', thread_id, '--message', message, '--resume']
     if cwd:

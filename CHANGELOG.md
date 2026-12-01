@@ -1,5 +1,26 @@
 # 版本记录
 
+## 未发布 — 找到真正可用的自动续跑配置（已实测）
+
+2026-12-02 夜间实验完整结论：
+
+1. App 内置的 `codex.exe` 没有完整本地包，`app-server daemon start` 报 "this CLI has no complete local package"，因此任何 `codex queue` 都会留下一个立刻中断的轮次。
+2. 安装独立 CLI（`npm i -g @openai/codex`，本机 0.172.0）后 daemon 可以起来：`{"status":"running","managedCodexPath":"...packages/app-server-daemon/current/bin/codex.exe"}`。
+3. 但**只要 Codex App 在运行**，`codex queue --resume` 起始的轮次仍会在数秒内变成 `interrupted`。关闭 App 后同一条命令的轮次 **6 秒内 completed**。
+
+因此新增两道发送前门槛：
+
+- `ensure_executor()`：`app-server daemon start` 失败（无完整包）时拒绝发送。
+- `app_is_running()`：检测到 `ChatGPT.exe` 时拒绝发送，提示先关闭 App。
+
+可用配置（需保持 App 关闭至托管结束）：
+
+```powershell
+npm install -g @openai/codex
+codex app-server daemon start
+.\resume.cmd --app "<npm>\@openai\codex\...\vendor\x86_64-pc-windows-msvc\bin\codex.exe" start <UUID> --max-resumes 2 --unverified-send
+```
+
 ## 未发布 — 降级发送在本机被证实不可用，改为发送前拒绝
 
 2026-12-02 03:58:24 的真实触发给出了确定结论：

@@ -228,6 +228,43 @@ class ControllerWiringTests(unittest.TestCase):
         self.assertEqual(self.store.get(THREAD)['status'], 'uncertain')
 
 
+class AppRunningGateTests(unittest.TestCase):
+    """A running App kills externally started turns, so refuse before sending."""
+
+    def setUp(self):
+        import codex_resume.persisted as persisted
+        persisted._EXECUTOR_READY.clear()
+        self.addCleanup(persisted._EXECUTOR_READY.clear)
+
+    def test_send_is_refused_while_the_app_holds_the_store(self):
+        ready = SimpleNamespace(returncode=0, stdout='{"status":"alreadyRunning"}', stderr='')
+        with patch('codex_resume.persisted.subprocess.run', return_value=ready) as run, \
+                patch('codex_resume.persisted.codex_binary', return_value=Path('C:/app/codex.exe')), \
+                patch('codex_resume.persisted.app_is_running', return_value=True):
+            with self.assertRaisesRegex(Exception, '正在运行'):
+                queue_continuation(Path('C:/app'), Path('/home'), THREAD, 'hello')
+        self.assertEqual(run.call_count, 1)
+        self.assertNotIn('queue', run.call_args.args[0])
+
+    def test_send_proceeds_once_the_app_is_closed(self):
+        ready = SimpleNamespace(returncode=0, stdout='{"status":"alreadyRunning"}', stderr='')
+        with patch('codex_resume.persisted.subprocess.run', return_value=ready) as run, \
+                patch('codex_resume.persisted.codex_binary', return_value=Path('C:/app/codex.exe')), \
+                patch('codex_resume.persisted.app_is_running', return_value=False):
+            queue_continuation(Path('C:/app'), Path('/home'), THREAD, 'hello')
+        self.assertEqual(run.call_count, 2)
+        self.assertIn('queue', run.call_args.args[0])
+
+    def test_detection_uses_the_real_process_table(self):
+        import codex_resume.persisted as persisted
+        with patch('codex_resume.persisted._windows_process_table',
+                   return_value=[(1, 0, 'ChatGPT.exe')]):
+            self.assertTrue(persisted.app_is_running())
+        with patch('codex_resume.persisted._windows_process_table',
+                   return_value=[(1, 0, 'explorer.exe')]):
+            self.assertFalse(persisted.app_is_running())
+
+
 class ExecutorGateTests(unittest.TestCase):
     """A CLI without a complete package must not be asked to send."""
 
