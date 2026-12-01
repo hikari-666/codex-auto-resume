@@ -168,9 +168,12 @@ class RejectedBodyTests(unittest.TestCase):
 
 
 class BackendTests(unittest.TestCase):
+    # Keep engine access mocked; the fast in-process path is production-only.
+    use_in_process = False
     def setUp(self):
         self.backend=Backend(SimpleNamespace(home=Path('/tmp/home'),app=Path('/tmp/app'),state_dir=Path('/tmp/state')))
-    def test_thread_list_cache_expires_fifteen_seconds_after_query_completion(self):
+    def test_thread_list_cache_expires_after_its_ttl(self):
+        ttl = self.backend.THREADS_TTL
         clock = [100.0]
         calls = []
         def query(name):
@@ -180,13 +183,14 @@ class BackendTests(unittest.TestCase):
         with patch('codex_resume.web.time.monotonic', side_effect=lambda: clock[0]), \
              patch.object(self.backend, 'command', side_effect=query):
             first = self.backend.threads()
-            clock[0] = 124.9
+            clock[0] = 100.0 + 10 + ttl - 0.1
             self.assertEqual(self.backend.threads(), first)
             self.assertEqual(calls, ['list'])
-            clock[0] = 125.0
+            clock[0] = 100.0 + 10 + ttl
             second = self.backend.threads()
             self.assertEqual(second[0]['title'], 'query-2')
             self.assertEqual(calls, ['list', 'list'])
+
     def test_empty_thread_list_is_a_valid_cached_result(self):
         with patch.object(self.backend, 'command', return_value=[]) as command:
             self.assertEqual(self.backend.threads(), [])
@@ -241,7 +245,7 @@ class BackendTests(unittest.TestCase):
             with self.assertRaisesRegex(APIError, 'initial failure'):
                 self.backend.threads()
             self.assertEqual(self.backend.threads()[0]['title'], 'first')
-            clock[0] = 115.0
+            clock[0] = 100.0 + self.backend.THREADS_TTL
             with self.assertRaisesRegex(APIError, 'refresh failure'):
                 self.backend.threads()
             self.assertEqual(self.backend.threads(), [])
@@ -334,6 +338,8 @@ class BackendTests(unittest.TestCase):
 
 
 class LazyEngineTests(unittest.TestCase):
+    # Keep engine access mocked; the fast in-process path is production-only.
+    use_in_process = False
     """The console reaches watches and stop before any engine is resolved."""
 
     def backend(self, app=None):

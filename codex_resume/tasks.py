@@ -1,15 +1,19 @@
 """Conversation discovery and enrollment, separate from permission to send."""
+import contextlib
 import socket
 import time
 import uuid
 
 from .app import ConnectionUnavailable, Desktop, open_selected_thread
 from .policy import decide, interrupted_context_picker, quota_failure
-from .rpc import ReadOnlyServer
+from .rpc import QueryError, ReadOnlyServer
 from .runtime import codex_binary
 
 SOURCES = ['cli', 'vscode', 'exec', 'appServer', 'subAgent', 'subAgentReview',
            'subAgentCompact', 'subAgentThreadSpawn', 'subAgentOther', 'unknown']
+# Only these mean "this conversation is not on disk"; everything else must keep
+# failing loudly so a dead login is never reported as an unknown task state.
+ABSENT_THREAD_MARKERS = ('no rollout found', 'thread not loaded')
 LIVE_REOPEN_ATTEMPTS = 9
 LIVE_REOPEN_RETRY_INTERVAL = 0.25
 LIVE_REOPEN_TIMEOUT = 5.0
@@ -52,6 +56,16 @@ def list_conversations(server, archive_filters=(False, True), timeout=55):
     return rows
 
 
+@contextlib.contextmanager
+def _reader(shared, app_path, home):
+    """Reuse a caller-provided read-only engine, else open a short-lived one."""
+    if shared is not None:
+        yield shared
+        return
+    with ReadOnlyServer(codex_binary(app_path), home) as opened:
+        yield opened
+
+
 def _require_selected_thread(thread, thread_id):
     if not isinstance(thread, dict) or thread.get('id') != thread_id:
         raise RuntimeError('读取结果与所选对话不匹配')
@@ -62,8 +76,12 @@ def read_stored_thread(server, thread_id):
     params = {'threadId': thread_id}
     try:
         thread = server.query('thread/read', params).get('thread')
-    except Exception:
-        # The App may not have this thread cached locally.
+    except QueryError as exc:
+        # Only a genuinely absent rollout may degrade to "unknown". A dead
+        # login or an incompatible protocol must keep failing loudly.
+        detail = (exc.detail or '').lower()
+        if not any(marker in detail for marker in ABSENT_THREAD_MARKERS):
+            raise
         return {'id': thread_id, 'turns': None}
     _require_selected_thread(thread, thread_id)
     if thread.get('ephemeral') is not False:
@@ -134,7 +152,7 @@ def live_assessment(home, app_path, thread_id, timeout=None):
                 for r in state.get('requests', [])) if isinstance(state.get('requests'), list) else 0}
 
 
-def inspect_task(home, app_path, thread_id, list_timeout=55):
+def inspect_task(home, app_path, thread_id, list_timeout=55, server=None):
     thread_id = str(uuid.UUID(thread_id))
     # Archiving is a user stop signal, even if the last persisted turn was still
     # in progress. Never navigate to or enroll an archived conversation.

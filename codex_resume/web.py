@@ -1,4 +1,5 @@
 """Small authenticated companion UI. No shell commands or App RPC exposed over HTTP."""
+import contextlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -12,7 +13,9 @@ import time
 from urllib.parse import urlsplit, parse_qs
 import uuid
 
-from .runtime import WINDOWS_NO_WINDOW
+from .rpc import ReadOnlyServer
+from .runtime import WINDOWS_NO_WINDOW, codex_binary, discover_app_path
+from .tasks import list_conversations
 
 STATIC = Path(__file__).with_name('static')
 ASSETS = {'/': ('index.html', 'text/html; charset=utf-8'),
@@ -41,6 +44,11 @@ class Backend:
 
     # Only these CLI commands read the engine; status and stop never do.
     ENGINE_COMMANDS = ('doctor', 'list', 'check', 'start')
+    # Off by default so any caller (including tests) gets the guarded CLI path.
+    # `serve()` opts in, which keeps one read-only engine alive for the console.
+    use_in_process = False
+    PREWARM_INTERVAL = 20
+    THREADS_TTL = 25
 
     def __init__(self, args):
         self.args = args
@@ -51,6 +59,56 @@ class Backend:
         self.cached_at = 0
         self.cached_threads = None
         self.threads_cached_at = 0
+        # One long-lived read-only engine process: spawning a fresh app-server
+        # for every list request cost multiple seconds on Windows.
+        self.reader_lock = threading.Lock()
+        self.reader = None
+        self.engine = None
+        self.version_cache = None
+        self.version_cache_at = 0
+        self.prewarm_lock = threading.Lock()
+        self.prewarm = None
+
+    def _engine(self):
+        if self.args.app is not None:
+            return self.args.app
+        if self.engine is None:
+            self.engine = discover_app_path()
+        return self.engine
+
+    def _drop_reader(self):
+        server, self.reader = self.reader, None
+        if server is not None:
+            try:
+                server.__exit__(None, None, None)
+            except Exception:
+                pass
+
+    @contextlib.contextmanager
+    def _read_only(self):
+        """Reuse the read-only engine; drop it on any failure so it reboots."""
+        with self.reader_lock:
+            if self.reader is None:
+                server = ReadOnlyServer(codex_binary(self._engine()), self.args.home)
+                server.__enter__()
+                self.reader = server
+            try:
+                yield self.reader
+            except Exception:
+                self._drop_reader()
+                raise
+
+    def _list_threads(self):
+        """Read the full conversation list in-process, falling back to the CLI."""
+        if not self.use_in_process:
+            return self.command('list')
+        try:
+            with self._read_only() as server:
+                return list_conversations(server, timeout=getattr(self.args, 'list_timeout', 55))
+        except Exception:
+            # An unexpected engine or protocol change keeps the guarded, slower
+            # CLI path instead of breaking the picker.
+            return self.command('list')
 
     def command(self, *parts):
         cmd = [sys.executable, '-m', 'codex_resume', '--home', str(self.args.home)]
@@ -83,27 +141,97 @@ class Backend:
             raise APIError('本机工具返回了无法识别的结果；请检查监控记录。', 502)
 
     def watches(self):
-        return self.command('status')
+        if not self.use_in_process:
+            return self.command('status')
+        from .runtime import process_exists
+        from .store import Store
+        try:
+            store = Store(self.args.state_dir)
+        except Exception:
+            return self.command('status')
+        try:
+            rows = store.all()
+            for row in rows:
+                row['attempts'] = store.count(row['thread_id'])
+                if row.get('pid') and row['enabled']:
+                    row['process'] = ('pid_exists_not_identity_verified'
+                                      if process_exists(row['pid']) else 'not_running')
+            return rows
+        finally:
+            store.close()
+
+    @staticmethod
+    def _rows(rows):
+        return [{'id': row['id'], 'title': row.get('name') or (row.get('preview') or '未命名任务')[:120],
+                 'cwd': row.get('cwd', ''), 'archived': row.get('archived', False),
+                 'updatedAt': row.get('updatedAt')} for row in rows]
+
+    def _refresh_threads(self):
+        value = self._rows(self._list_threads())
+        self.cached_threads = value
+        self.threads_cached_at = time.monotonic()
+        return value
 
     def threads(self):
         # Discovery is display-only; check/start still read fresh task state.
         with self.threads_lock:
-            if self.cached_threads is None or time.monotonic() - self.threads_cached_at >= 15:
-                rows = self.command('list')
-                value = [{'id': row['id'], 'title': row.get('name') or (row.get('preview') or '未命名任务')[:120],
-                          'cwd': row.get('cwd', ''), 'archived': row.get('archived', False),
-                          'updatedAt': row.get('updatedAt')} for row in rows]
-                self.cached_threads = value
-                self.threads_cached_at = time.monotonic()
-            return self.cached_threads
+            if self.cached_threads is None or time.monotonic() - self.threads_cached_at >= self.THREADS_TTL:
+                self._refresh_threads()
+            value = self.cached_threads
+        self._start_prewarm()
+        return value
+
+    def _start_prewarm(self):
+        """Keep the picker's list warm so opening it never waits on the engine.
+
+        Only local session files are read here; no account request is made.
+        """
+        if not self.use_in_process or self.prewarm is not None:
+            return
+        with self.prewarm_lock:
+            if self.prewarm is not None:
+                return
+            self.prewarm = threading.Thread(target=self._prewarm, name='threads-prewarm', daemon=True)
+            self.prewarm.start()
+
+    def _prewarm(self):
+        while True:
+            time.sleep(self.PREWARM_INTERVAL)
+            with self.threads_lock:
+                try:
+                    self._refresh_threads()
+                except Exception:
+                    pass
+
+    def _diagnose(self):
+        """Same answer as the CLI doctor, without paying two process starts."""
+        from .api_probe import diagnose_in_process
+        if not self.use_in_process:
+            return self.command('doctor')
+        try:
+            return diagnose_in_process(self._engine(), self.args.home, self)
+        except Exception:
+            return self.command('doctor')
 
     def check(self, value):
-        return self.command('check', thread_id(value))
+        target = thread_id(value)
+        if not self.use_in_process:
+            return self.command('check', target)
+        from .tasks import inspect_task
+        try:
+            with self._read_only() as server:
+                result = inspect_task(self.args.home, self._engine(), target,
+                                      list_timeout=getattr(self.args, 'list_timeout', 55),
+                                      server=server)
+        except Exception:
+            # Any in-process surprise keeps the guarded CLI answer.
+            return self.command('check', target)
+        return dict(result, note='只读检查；没有开启托管或发送消息；仅在桌面通道可用时可能请求加载所选原对话')
 
     def quota(self):
         with self.quota_lock:
             if self.cached_quota is None or time.monotonic() - self.cached_at >= 45:
-                raw = self.command('doctor')
+                raw = self._diagnose()
                 limits = raw.get('rateLimits') or {}
                 self.cached_quota = {'app': raw['app'], 'ipc': raw['ipc'],
                     'ready': raw['ready'], 'reason': raw['reason'],
@@ -314,7 +442,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(args):
-    with CompanionServer(('127.0.0.1', args.port), Backend(args)) as server:
+    backend = Backend(args)
+    # The console keeps one read-only engine alive; every request reuses it.
+    backend.use_in_process = True
+    with CompanionServer(('127.0.0.1', args.port), backend) as server:
         print(f'控制台地址：{server.origin}/', flush=True)
         print(f'连接凭据：{server.token}', flush=True)
         print('仅向你自己的设备提供凭据。服务重启后凭据失效；网页关闭不会停止监控。', flush=True)

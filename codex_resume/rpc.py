@@ -12,6 +12,23 @@ from . import __version__
 from .runtime import WINDOWS_NO_WINDOW, platform_name
 
 
+class QueryError(RuntimeError):
+    """The App's read-only interface answered with a JSON-RPC error.
+
+    The raw text is kept on `detail` so callers can tell a genuinely missing
+    conversation apart from a dead login or an incompatible protocol instead of
+    treating every failure as "unknown".
+    """
+
+    def __init__(self, detail='', code=None):
+        self.detail = detail or ''
+        self.code = code
+        message = '官方只读接口查询失败；请检查登录和网络状态'
+        if self.detail:
+            message += '（' + self.detail[:160] + '）'
+        super().__init__(message)
+
+
 class ReadOnlyServer:
     METHODS = {'account/rateLimits/read', 'thread/list', 'thread/read', 'thread/turns/list'}
 
@@ -114,7 +131,9 @@ class ReadOnlyServer:
             if reply.get('id') != request_id or 'method' in reply:
                 continue
             if 'error' in reply:
-                raise RuntimeError('官方只读接口查询失败；请检查登录和网络状态')
+                error = reply.get('error')
+                error = error if isinstance(error, dict) else {}
+                raise QueryError(str(error.get('message') or ''), error.get('code'))
             return reply['result']
 
     def query(self, method, params=None):

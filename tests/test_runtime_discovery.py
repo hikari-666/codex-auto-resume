@@ -336,7 +336,7 @@ class WindowsDiscoveryTests(unittest.TestCase):
             second = self.binary('second', 'codex.exe')
             self.assertEqual(backend.threads(), [])
             reader.assert_not_called()  # Display metadata stays cached briefly.
-            clock[0] += 15
+            clock[0] += backend.THREADS_TTL
             self.assertEqual(backend.threads(), [])
             reader.assert_called_once_with(second, self.local)
 
