@@ -8,6 +8,7 @@ import time
 import uuid
 
 from .app import AppError, Desktop, check_version, open_selected_thread
+from .persisted import PersistedDesktop
 from .controller import Controller
 from .policy import quota_status
 from .rpc import ReadOnlyServer
@@ -53,6 +54,8 @@ def parser():
         item.add_argument('thread', type=identifier)
         item.add_argument('--max-resumes', type=positive, default=3, help='该任务累计尝试次数上限（默认 3）')
         item.add_argument('--limit-id', default=None, help='多个额度桶时显式选择；单 codex 桶自动识别')
+        item.add_argument('--unverified-send', action='store_true',
+                          help='桌面通道缺失时改用 codex queue 发送；不核验审批/排队状态，默认关闭')
         if name == '_watch':
             item.add_argument('--lock-fd', type=int, default=None, help=argparse.SUPPRESS)
     return p
@@ -73,6 +76,8 @@ def watch_process_spec(args, lock_fd=None):
         cmd += ['--lock-fd', str(lock_fd)]
     if args.limit_id:
         cmd += ['--limit-id', args.limit_id]
+    if getattr(args, 'unverified_send', False):
+        cmd += ['--unverified-send']
     return cmd, Path(__file__).resolve().parent.parent, None
 
 
@@ -169,6 +174,8 @@ def serve_watch(args, store):
     def connect_desktop():
         nonlocal app_path
         app_path = args.app if args.app is not None else discover_app_path()
+        if getattr(args, 'unverified_send', False):
+            return PersistedDesktop(args.home, app_path)
         return Desktop(args.home, app_path)
 
     def read_quota():

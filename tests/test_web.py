@@ -56,7 +56,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn(b'test-credential', body)
         self.assertEqual(self.backend.calls, [])
-        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertEqual(headers['Cache-Control'], 'no-cache')  # assets revalidate; bodies still use no-store
         self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
     def test_all_private_gets_require_authentication(self):
         for path in ['/api/watches','/api/threads','/api/quota','/api/check?threadId='+THREAD]:
