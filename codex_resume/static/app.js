@@ -355,7 +355,7 @@ async function checkTask(event) {
     checked=result; assessments.set(id,result); updateSelection();
     const canStart=canEnroll(result);
     $('check-result').className=`check-result${canStart?'':' blocked'}`;
-    $('check-result').replaceChildren(backToList(),node('span','pill',result.connection==='unavailable'?'桌面通道不可用':taskStates[result.taskState]||'状态未知'),node('strong','',result.title||titleFor(id)),node('p','',result.reason||'无法确认任务状态，不能加入托管。'),node('p','meta',`${result.source==='live'?'App 实时状态':'所选对话历史'} · ${canStart?'可以加入托管':'无需或暂不能托管'}`));
+    $('check-result').replaceChildren(backToList(),node('span','pill',taskStates[result.taskState]||'状态未知'),node('strong','',result.title||titleFor(id)),node('p','',result.reason||'无法确认任务状态，不能加入托管。'),node('p','meta',`${result.source==='live'?'App 实时状态':'所选对话历史'} · ${canStart?'可以加入托管':'无需或暂不能托管'}${result.connection==='unavailable'?' · 桌面通道不可用，不能保证在原对话自动续跑':''}`));
     if(result.source==='history' && canStart) $('check-result').append(node('p','meta','实时连接尚未恢复。加入后会尝试在 App 中加载这个原对话；历史记录只用于筛选，重新核验实时状态与额度前不会发送消息。'));
     if(result.model) $('check-result').append(node('p','meta',`沿用模型：${result.model}`));
     if(result.ignoredInterruptedPickerRequests) $('check-result').append(node('p','meta',`已核实 ${result.ignoredInterruptedPickerRequests} 个旧轮次的文件夹选择请求属于已中断轮次；当前审批仍会阻止续跑。`));
@@ -371,7 +371,7 @@ async function checkTask(event) {
   } finally { if(stillSelected()) busy($('check-button'),false,'重新检查'); }
 }
 function canEnroll(result) {
-  return result?.canMonitor===true && result.connection!=='unavailable' && ['running','quota_limited'].includes(result.taskState) && ['wait','resume'].includes(result.decision);
+  return result?.canMonitor===true && ['running','quota_limited'].includes(result.taskState) && ['wait','resume'].includes(result.decision);
 }
 async function startTask(event) {
   event.preventDefault();

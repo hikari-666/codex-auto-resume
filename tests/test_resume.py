@@ -424,12 +424,12 @@ class TaskDiscoveryTests(unittest.TestCase):
                                             {'thread': self.stored()},
                                             {'thread': self.stored(status, error)}]
                 result = inspect_task(Path('/home'), Path('/app'), THREAD)
-                self.assertFalse(result['canMonitor'])
-                self.assertEqual(result['decision'], 'stop')
+                self.assertTrue(result['canMonitor'])
+                self.assertEqual(result['decision'], 'wait')
                 self.assertEqual(result['connection'], 'unavailable')
                 self.assertEqual(result['source'], 'history')
                 self.assertEqual(result['taskState'], task_state)
-                self.assertIn('桌面通道不可用', result['reason'])
+                self.assertIn('桌面通道不可用时', result['reason'])
                 self.assertEqual(desktop.call_count, 1)
         self.assertEqual(open_thread.call_count, 2)
         sleep.assert_not_called()

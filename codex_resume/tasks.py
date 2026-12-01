@@ -183,7 +183,8 @@ def inspect_task(home, app_path, thread_id, list_timeout=55):
     with ReadOnlyServer(codex_binary(app_path), home) as server:
         result = stored_assessment(read_stored_thread(server, thread_id), thread_id)
     if navigation_skipped:
-        # A saved running turn cannot repair a missing desktop transport.
-        return dict(result, canMonitor=False, decision='stop', connection='unavailable',
-                    reason=result['reason'] + '；当前桌面通道不可用，仅可查看历史，不能加入自动续跑托管')
+        # A saved running turn cannot repair a missing desktop transport,
+        # but enrollment still lets the watcher wait for quota resets.
+        return dict(result, connection='unavailable',
+                    reason=result['reason'] + '；桌面通道不可用时只能等待额度恢复，不能保证在原对话自动续跑')
     return result

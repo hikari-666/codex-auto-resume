@@ -173,14 +173,12 @@ test('desktop handshake is shown as requiring an individual check rather than pe
   assert.match(h.el('desktop-state').textContent,/待检查/);
 });
 
-test('explicitly unavailable desktop transport rejects historical enrollment before any POST',async()=>{
+test('unavailable desktop transport still allows enrollment with a warning',async()=>{
   const h=harness();h.choose(A);const check=h.run('checkTask()');
   h.pending[0].reply({...h.result(A),source:'history',connection:'unavailable'});await check;
-  assert.equal(h.el('start-form').hidden,true);
+  assert.equal(h.el('start-form').hidden,false);
   assert.match(h.el('check-result').textContent,/桌面通道不可用/);
-  assert.doesNotMatch(h.el('check-result').textContent,/可以加入托管/);
-  await h.run('startTask({preventDefault(){}})');
-  assert.equal(h.pending.length,1);
+  assert.match(h.el('check-result').textContent,/可以加入托管/);
 });
 
 test('archived conversations remain searchable when requested',()=>{
