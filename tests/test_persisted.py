@@ -17,8 +17,27 @@ def stored(turn_status='failed', error='usageLimitExceeded', ephemeral=False):
     return {'id': THREAD, 'ephemeral': ephemeral, 'cwd': 'C:/work', 'turns': [turn]}
 
 
-def desktop():
-    return PersistedDesktop(Path('/home'), Path('/app'), system='windows')
+class Engine:
+    """Stands in for the persisted thread as the App updates it."""
+
+    def __init__(self, thread=None):
+        self.thread = thread or stored()
+
+    def read(self, _server, _thread_id):
+        return self.thread
+
+    def ready_now(self):
+        """Simulate the queued message actually starting a new turn."""
+        self.thread = dict(self.thread, turns=[{'id': 'turn-2', 'status': 'inProgress'}])
+
+    def quiet(self):
+        pass
+
+
+def desktop(verify_timeout=1.0):
+    # Zero interval keeps the verification loop instant; sleeps are patched out.
+    return PersistedDesktop(Path('/home'), Path('/app'), system='windows',
+                            verify_timeout=verify_timeout, verify_interval=0.0)
 
 
 class SnapshotTests(unittest.TestCase):
@@ -31,7 +50,8 @@ class SnapshotTests(unittest.TestCase):
 
     def test_ephemeral_thread_stays_unsupported(self):
         with patch('codex_resume.persisted.ReadOnlyServer'), \
-                patch('codex_resume.persisted.read_stored_thread', return_value=stored(ephemeral=None)):
+                patch('codex_resume.persisted.read_stored_thread',
+                      return_value=stored(ephemeral=None)):
             state = desktop().snapshot(THREAD)
         self.assertEqual(decide(state).task_state, 'unsupported')
 
@@ -68,15 +88,28 @@ class ResumeTests(unittest.TestCase):
                 desktop().resume(THREAD, baseline, 'msg', dispatch_guard=lambda: False)
         queue.assert_not_called()
 
-    def test_matching_baseline_queues_once_and_returns_an_intent_marker(self):
+    def test_confirmed_new_turn_is_returned_as_the_receipt(self):
+        engine = Engine()
         with patch('codex_resume.persisted.ReadOnlyServer'), \
-                patch('codex_resume.persisted.read_stored_thread', return_value=stored()), \
-                patch('codex_resume.persisted.queue_continuation') as queue:
+                patch('codex_resume.persisted.read_stored_thread', side_effect=engine.read), \
+                patch('codex_resume.persisted.time.sleep'), \
+                patch('codex_resume.persisted.queue_continuation',
+                      side_effect=lambda *a, **k: engine.ready_now()) as queue:
             baseline = fingerprint(desktop().snapshot(THREAD))
-            marker = desktop().resume(THREAD, baseline, 'msg')
+            receipt = desktop().resume(THREAD, baseline, 'msg')
         self.assertEqual(queue.call_count, 1)
-        self.assertTrue(marker.startswith('queued:'))
-        self.assertIn(THREAD[:8], marker)
+        self.assertEqual(receipt, 'turn-2')
+
+    def test_queue_without_a_new_turn_is_reported_as_unconfirmed(self):
+        engine = Engine()
+        with patch('codex_resume.persisted.ReadOnlyServer'), \
+                patch('codex_resume.persisted.read_stored_thread', side_effect=engine.read), \
+                patch('codex_resume.persisted.queue_continuation',
+                      side_effect=lambda *a, **k: engine.quiet()) as queue:
+            baseline = fingerprint(desktop(verify_timeout=0.0).snapshot(THREAD))
+            with self.assertRaisesRegex(Exception, '未观察到新一轮'):
+                desktop(verify_timeout=0.0).resume(THREAD, baseline, 'msg')
+        self.assertEqual(queue.call_count, 1)
 
 
 class ControllerWiringTests(unittest.TestCase):
@@ -90,14 +123,19 @@ class ControllerWiringTests(unittest.TestCase):
         self.store = Store(self.temp.name)
         self.addCleanup(self.store.close)
         self.store.arm(THREAD, 2)
+        self.engine = Engine()
 
-    def patches(self, ready=True):
+    def patches(self, ready=True, send_works=True):
         from contextlib import ExitStack
         stack = ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(patch('codex_resume.persisted.ReadOnlyServer'))
-        stack.enter_context(patch('codex_resume.persisted.read_stored_thread', return_value=stored()))
-        queue = stack.enter_context(patch('codex_resume.persisted.queue_continuation'))
+        stack.enter_context(patch('codex_resume.persisted.read_stored_thread',
+                                  side_effect=self.engine.read))
+        stack.enter_context(patch('codex_resume.persisted.time.sleep'))
+        action = self.engine.ready_now if send_works else self.engine.quiet
+        queue = stack.enter_context(patch('codex_resume.persisted.queue_continuation',
+                                          side_effect=lambda *a, **k: action()))
         outcome = (True, None, 'ok') if ready else (False, 2000.0, '额度仍不足')
         stack.enter_context(patch('codex_resume.controller.quota_status', return_value=outcome))
         return queue
@@ -116,7 +154,7 @@ class ControllerWiringTests(unittest.TestCase):
         self.assertEqual(self.store.get(THREAD)['status'], 'resumed')
         self.assertEqual(self.store.count(THREAD), 1)
 
-    def test_second_step_never_sends_the_same_turn_twice(self):
+    def test_confirmed_turn_is_not_sent_again(self):
         queue = self.patches()
         controller = self.controller()
         controller.step()
@@ -125,10 +163,15 @@ class ControllerWiringTests(unittest.TestCase):
 
     def test_unready_quota_never_dispatches(self):
         queue = self.patches(ready=False)
-        controller = self.controller()
-        self.assertTrue(controller.step())
+        self.assertTrue(self.controller().step())
         queue.assert_not_called()
         self.assertEqual(self.store.get(THREAD)['status'], 'waiting_quota')
+
+    def test_unconfirmed_delivery_stops_without_a_retry(self):
+        queue = self.patches(send_works=False)
+        self.assertFalse(self.controller().step())
+        self.assertEqual(queue.call_count, 1)
+        self.assertEqual(self.store.get(THREAD)['status'], 'uncertain')
 
 
 class QueueCommandTests(unittest.TestCase):

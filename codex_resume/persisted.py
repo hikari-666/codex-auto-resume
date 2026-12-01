@@ -26,6 +26,20 @@ from .runtime import WINDOWS_NO_WINDOW, codex_binary, platform_name
 from .tasks import read_stored_thread
 
 
+# How long to watch the persisted store for the turn this send should create.
+VERIFY_TIMEOUT = 25.0
+VERIFY_INTERVAL = 2.5
+
+
+def _turn_id(state):
+    turns = state.get('turns')
+    if isinstance(turns, list) and turns:
+        turn = turns[-1]
+        if isinstance(turn, dict):
+            return turn.get('turnId') or turn.get('id')
+    return None
+
+
 def queue_continuation(app_path, home, thread_id, message, cwd=None, timeout=60):
     """Queue one continuation message through the official CLI, then try to resume."""
     binary = codex_binary(app_path, platform_name())
@@ -47,9 +61,12 @@ def queue_continuation(app_path, home, thread_id, message, cwd=None, timeout=60)
 class PersistedDesktop:
     """Interface-compatible stand-in for `Desktop` without the desktop pipe."""
 
-    def __init__(self, home, app_path, timeout=12, system=None):
+    def __init__(self, home, app_path, timeout=12, system=None,
+                 verify_timeout=VERIFY_TIMEOUT, verify_interval=VERIFY_INTERVAL):
         self.home, self.app_path, self.timeout = home, app_path, timeout
         self.system = system or platform_name()
+        self.verify_timeout = verify_timeout
+        self.verify_interval = verify_interval
 
     def __enter__(self):
         return self
@@ -59,7 +76,10 @@ class PersistedDesktop:
 
     def snapshot(self, thread_id):
         with ReadOnlyServer(codex_binary(self.app_path, self.system), self.home) as server:
-            thread = read_stored_thread(server, thread_id)
+            return self._state(server, thread_id)
+
+    def _state(self, server, thread_id):
+        thread = read_stored_thread(server, thread_id)
         if not isinstance(thread, dict) or thread.get('id') != thread_id:
             raise AppError('读取结果与所选对话不匹配')
         # Persisted turns name their identifier "id"; the live desktop shape that
@@ -88,12 +108,26 @@ class PersistedDesktop:
         }
 
     def resume(self, thread_id, baseline, message, dispatch_guard=None):
-        current = self.snapshot(thread_id)
-        if fingerprint(current) != baseline:
-            raise AppError('等待期间任务或执行设置改变；请重新选择是否接管')
-        if dispatch_guard is not None and not dispatch_guard():
-            raise AppError('监控已暂停、预算用尽或该轮次已有发送记录')
-        queue_continuation(self.app_path, self.home, thread_id, CONTINUATION,
-                           cwd=current.get('cwd'))
-        # No receipt exists on this path; the ledger keeps the turn claimed.
-        return 'queued:' + thread_id[:8] + ':' + str(int(time.time()))
+        """Queue the continuation, then require a new turn to actually appear.
+
+        `codex queue` exits 0 even when the resume never runs, so a queued
+        message is not a delivery. Watching the persisted store for a different
+        latest turn turns that ambiguity into either a real turn id or an
+        explicit failure the caller reports as "unconfirmed".
+        """
+        with ReadOnlyServer(codex_binary(self.app_path, self.system), self.home) as server:
+            current = self._state(server, thread_id)
+            if fingerprint(current) != baseline:
+                raise AppError('等待期间任务或执行设置改变；请重新选择是否接管')
+            if dispatch_guard is not None and not dispatch_guard():
+                raise AppError('监控已暂停、预算用尽或该轮次已有发送记录')
+            before = _turn_id(current)
+            queue_continuation(self.app_path, self.home, thread_id, CONTINUATION,
+                               cwd=current.get('cwd'))
+            deadline = time.monotonic() + self.verify_timeout
+            while time.monotonic() < deadline:
+                time.sleep(self.verify_interval)
+                observed = _turn_id(self._state(server, thread_id))
+                if observed and observed != before:
+                    return observed
+        raise AppError('排队请求已提交，但未观察到新一轮；请在 App 中确认原对话')
