@@ -165,7 +165,7 @@ function renderDesktopStatus(value) {
   $('desktop-status').className=status && status!=='connected' ? 'notice warning' : 'notice';
   $('desktop-state').textContent=status==='connected' ? '桌面通道已连接 · 仍需逐任务检查' : status==='unavailable' ? '原对话自动续跑暂不可用' : '原对话自动续跑 · 待检查';
   const reason=value?.ipcReason || (status==='connected' ? '桌面握手成功，仍须核验所选任务的实时状态。' : '桌面通道尚未确认可用。');
-  $('desktop-reason').textContent=value ? `${reason} 额度可读取不代表可以自动续跑；仍可查看任务列表和停止已有监控。` : '连接控制台后检查桌面通道；额度可读取不代表可以自动续跑。';
+  $('desktop-reason').textContent=value ? `${reason} 额度可读取不代表可以自动续跑；启用了降级发送的托管任务会用 codex queue 尝试续跑，但需出现新轮次才算送达；仍可查看任务列表和停止已有监控。` : '连接控制台后检查桌面通道；额度可读取不代表可以自动续跑。';
 }
 function renderQuota(value) {
   quota = value;
