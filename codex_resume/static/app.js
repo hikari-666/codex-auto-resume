@@ -124,6 +124,7 @@ function forget() {
   $('nav-count').textContent = '—'; $('task-count').textContent = '—';
   for (const key of ['primary','secondary']) { $(key+'-percent').textContent = '—'; $(key+'-bar').value = 0; $(key+'-reset').textContent = '重置时间待读取'; $(key+'-clock').textContent = '—'; }
   $('quota-updated').textContent = '尚未连接'; $('quota-reason').textContent = '连接后读取真实额度';
+  renderDesktopStatus(null);
 }
 async function api(path, data) {
   const generation = authGeneration;
@@ -143,11 +144,20 @@ async function api(path, data) {
   return result;
   } finally { clearTimeout(timeout); }
 }
+function renderDesktopStatus(value) {
+  const status=value?.ipc;
+  $('desktop-status').className=status && status!=='connected' ? 'notice warning' : 'notice';
+  $('desktop-state').textContent=status==='connected' ? '桌面通道已连接 · 仍需逐任务检查' : status==='unavailable' ? '原对话自动续跑暂不可用' : '原对话自动续跑 · 待检查';
+  const reason=value?.ipcReason || (status==='connected' ? '桌面握手成功，仍须核验所选任务的实时状态。' : '桌面通道尚未确认可用。');
+  $('desktop-reason').textContent=value ? `${reason} 额度可读取不代表可以自动续跑；仍可查看任务列表和停止已有监控。` : '连接控制台后检查桌面通道；额度可读取不代表可以自动续跑。';
+}
 function renderQuota(value) {
   quota = value;
-  $('version').textContent = `App ${value.app.version} · ${value.app.build}`;
+  const app=value.app || {};
+  $('version').textContent = [`App ${app.version || '版本未知'}`, app.build ? `build ${app.build}` : app.cliVersion ? `CLI ${app.cliVersion}` : ''].filter(Boolean).join(' · ');
   $('quota-updated').textContent = `${timeLabel(value.checkedAt)} 读取`;
-  $('quota-reason').textContent = value.reason;
+  $('quota-reason').textContent = value.quotaReason || value.reason;
+  renderDesktopStatus(value);
   for (const key of ['primary','secondary']) {
     const window = value[key];
     if (!window || !Number.isFinite(window.usedPercent) || window.usedPercent < 0 || window.usedPercent > 100) {
@@ -210,7 +220,7 @@ async function refresh(forceQuota=false) {
   })];
   if(forceQuota || Date.now()-lastQuotaFetch>60000) {
     lastQuotaFetch=Date.now();
-    jobs.push(api('quota').then(value=>{if(current())renderQuota(value);}).catch(e=>{ if(!current())return; $('quota-reason').textContent=`读取失败：${e.message}`; $('quota-updated').textContent='数据可能过期，请刷新'; }));
+    jobs.push(api('quota').then(value=>{if(current())renderQuota(value);}).catch(e=>{ if(!current())return; $('quota-reason').textContent=`读取失败：${e.message}`; $('quota-updated').textContent='数据可能过期，请刷新'; renderDesktopStatus({ipc:'unknown',ipcReason:'本次检查未完成，桌面通道状态可能已变化，请刷新。'}); }));
   }
   await Promise.allSettled(jobs); if(current()){reading=false; busy($('refresh'),!connected,'刷新状态');}
 }
@@ -320,7 +330,7 @@ async function checkTask(event) {
     checked=result; assessments.set(id,result); updateSelection();
     const canStart=canEnroll(result);
     $('check-result').className=`check-result${canStart?'':' blocked'}`;
-    $('check-result').replaceChildren(backToList(),node('span','pill',taskStates[result.taskState]||'状态未知'),node('strong','',result.title||titleFor(id)),node('p','',result.reason||'无法确认任务状态，不能加入托管。'),node('p','meta',`${result.source==='live'?'App 实时状态':'所选对话历史'} · ${canStart?'可以加入托管':'无需或暂不能托管'}`));
+    $('check-result').replaceChildren(backToList(),node('span','pill',result.connection==='unavailable'?'桌面通道不可用':taskStates[result.taskState]||'状态未知'),node('strong','',result.title||titleFor(id)),node('p','',result.reason||'无法确认任务状态，不能加入托管。'),node('p','meta',`${result.source==='live'?'App 实时状态':'所选对话历史'} · ${canStart?'可以加入托管':'无需或暂不能托管'}`));
     if(result.source==='history' && canStart) $('check-result').append(node('p','meta','实时连接尚未恢复。加入后会尝试在 App 中加载这个原对话；历史记录只用于筛选，重新核验实时状态与额度前不会发送消息。'));
     if(result.model) $('check-result').append(node('p','meta',`沿用模型：${result.model}`));
     if(result.ignoredInterruptedPickerRequests) $('check-result').append(node('p','meta',`已核实 ${result.ignoredInterruptedPickerRequests} 个旧轮次的文件夹选择请求属于已中断轮次；当前审批仍会阻止续跑。`));
@@ -336,7 +346,7 @@ async function checkTask(event) {
   } finally { if(stillSelected()) busy($('check-button'),false,'重新检查'); }
 }
 function canEnroll(result) {
-  return result?.canMonitor===true && ['running','quota_limited'].includes(result.taskState) && ['wait','resume'].includes(result.decision);
+  return result?.canMonitor===true && result.connection!=='unavailable' && ['running','quota_limited'].includes(result.taskState) && ['wait','resume'].includes(result.decision);
 }
 async function startTask(event) {
   event.preventDefault();

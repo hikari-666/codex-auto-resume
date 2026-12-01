@@ -92,6 +92,9 @@ class Backend:
                 limits = raw.get('rateLimits') or {}
                 self.cached_quota = {'app': raw['app'], 'ipc': raw['ipc'],
                     'ready': raw['ready'], 'reason': raw['reason'],
+                    'quotaRead': raw.get('quotaRead', 'unknown'),
+                    'quotaReason': raw.get('quotaReason', raw['reason']),
+                    'ipcReason': raw.get('ipcReason', ''),
                     'primary': limits.get('primary'), 'secondary': limits.get('secondary'),
                     'limitId': limits.get('limitId'), 'checkedAt': time.time()}
                 self.cached_at = time.monotonic()
@@ -207,6 +210,34 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Sec-Fetch-Site') not in (None, 'none', 'same-origin'):
             raise APIError('请直接打开本机控制台。', 403)
 
+    def discard_rejected_body(self):
+        # Closing with unread input can reset the socket before Windows clients
+        # receive our error. Drain only a small declared body, with a short deadline.
+        lengths = self.headers.get_all('Content-Length') or []
+        if (len(lengths) != 1 or len(lengths[0]) > 5 or not lengths[0].isascii()
+                or not lengths[0].isdigit() or self.headers.get('Transfer-Encoding')):
+            return
+        length = int(lengths[0])
+        if not 0 < length <= 65536:
+            return
+        previous_timeout = self.connection.gettimeout()
+        deadline = time.monotonic() + 0.2
+        try:
+            remaining = length
+            while remaining:
+                seconds = deadline - time.monotonic()
+                if seconds <= 0:
+                    break
+                self.connection.settimeout(seconds)
+                chunk = self.rfile.read1(min(remaining, 8192))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except (OSError, ValueError):
+            pass  # The request remains rejected even if its body never arrives.
+        finally:
+            self.connection.settimeout(previous_timeout)
+
     def do_GET(self):
         try:
             path = urlsplit(self.path)
@@ -237,6 +268,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(500, {'error': '本机服务暂时不可用，请检查服务终端。'})
 
     def do_POST(self):
+        body_read = False
         try:
             self.guard(api=True)
             if self.path not in ('/api/start', '/api/stop'):
@@ -250,11 +282,15 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 2048:
                 raise APIError('请求体过大或为空。', 413)
             try:
-                data = json.loads(self.rfile.read(length))
+                body = self.rfile.read(length)
+                body_read = True
+                data = json.loads(body)
             except (ValueError, UnicodeError):
                 raise APIError('请求不是有效 JSON。')
             self.send(200, self.server.backend.mutate(self.path.rsplit('/', 1)[1], data))
         except APIError as exc:
+            if not body_read:
+                self.discard_rejected_body()
             self.send(exc.status, {'error': str(exc)})
         except (BrokenPipeError, ConnectionResetError, socket.timeout):
             pass

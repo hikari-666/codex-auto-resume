@@ -6,11 +6,13 @@
 
 [简体中文](README.zh-CN.md) · [Customizations](#preserved-customizations) · [Windows source references](examples/windows/README.md) · [MIT license](LICENSE)
 
+> **Compatibility as checked on 2026-12-01:** the local Windows Codex App `26.1120.6357.0` does not expose the desktop channel used here. Usage, conversation lists, and history checks remain readable; automatic continuation in the App's original conversation is unavailable. The dashboard displays this separately. When the channel is confirmed unavailable, both CLI and Web reject new monitoring instead of arming a useless watcher from a saved running turn. See the [local compatibility and optimization record](docs/local-customization-status.md).
+
 ## Snapshot scope
 
 Existing upstream source, launchers, tests, and useful behavior are preserved. Customizations focus on Windows background windows, dashboard access, and recent conversation selection. Installation, update, download, and promotional entry points have been removed from this page.
 
-Before this cleanup, this repository already used `e5cc1a8` (upstream v0.3.6). The active local customization originated from `13190e0` (v0.3.5); its seven-file customization patch was transferred here in the preceding work. This cleanup does not synchronize a new upstream version. The repository records the customizations on its existing base; it is not a file-for-file mirror of the active local directory and does not mean the running service has been upgraded.
+This repository uses `e5cc1a8` (upstream v0.3.6) as its base. The local customization originated on v0.3.5 and was later upgraded to v0.3.6 while preserving it. Subsequent fixes cover packaged-engine discovery, avoiding conversation popups when the channel is missing, and accurate compatibility status. Reviewable source and sanitized scripts are stored here; personal runtime configuration and state remain on the computer. Future updates remain manual comparisons, without an automatic updater.
 
 ## Preserved customizations
 
@@ -57,7 +59,7 @@ node --check codex_resume/static/app.js
 python scripts/verify_release.py
 ```
 
-These checks use fake App services, temporary databases, and loopback HTTP. They do not send continuation messages to real tasks. Syntax checks and isolated tests do not establish a successful real quota-reset cycle. This cleanup does not restart the active service or change monitoring, login startup, or Codex configuration.
+These checks use fake App services, temporary databases, and loopback HTTP. They do not send continuation messages to real tasks. Syntax checks and isolated tests do not establish a successful real quota-reset cycle. Local deployment uses a separate backup, service restart, and read-only verification; changing monitoring, login startup, or Codex configuration is not a substitute for verification.
 
 ## Attribution, assets, and license
 

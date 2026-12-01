@@ -152,11 +152,15 @@ def inspect_task(home, app_path, thread_id, list_timeout=55):
     # Opening the exact UUID is navigation only; fresh live state is still
     # required before enrollment. App loading is asynchronous, so poll briefly
     # rather than making one timing-sensitive snapshot attempt.
+    navigation_skipped = False
+    navigation_requested = False
     try:
-        open_selected_thread(app_path, thread_id)
+        navigation_skipped = open_selected_thread(app_path, thread_id) is False
     except (ConnectionUnavailable, ConnectionError, FileNotFoundError, TimeoutError, socket.timeout):
         pass
     else:
+        navigation_requested = not navigation_skipped
+    if navigation_requested:
         transient = (ConnectionUnavailable, ConnectionError, FileNotFoundError,
                      TimeoutError, socket.timeout)
         deadline = time.monotonic() + LIVE_REOPEN_TIMEOUT
@@ -177,4 +181,9 @@ def inspect_task(home, app_path, thread_id, list_timeout=55):
             if attempt + 1 < LIVE_REOPEN_ATTEMPTS and remaining > 0:
                 time.sleep(min(LIVE_REOPEN_RETRY_INTERVAL, remaining))
     with ReadOnlyServer(codex_binary(app_path), home) as server:
-        return stored_assessment(read_stored_thread(server, thread_id), thread_id)
+        result = stored_assessment(read_stored_thread(server, thread_id), thread_id)
+    if navigation_skipped:
+        # A saved running turn cannot repair a missing desktop transport.
+        return dict(result, canMonitor=False, decision='stop', connection='unavailable',
+                    reason=result['reason'] + '；当前桌面通道不可用，仅可查看历史，不能加入自动续跑托管')
+    return result

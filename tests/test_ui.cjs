@@ -145,6 +145,44 @@ test('decision alone without explicit eligibility cannot enable start',async()=>
   assert.equal(h.el('start-form').hidden,true);
 });
 
+test('available usage does not imply desktop continuation and read-only access remains enabled',()=>{
+  const h=harness();h.run('connectedUI(true)');
+  h.run(`renderQuota({app:{version:'26.test',cliVersion:'cli-test'},ipc:'unavailable',ipcReason:'桌面接口未开放',quotaRead:'ok',ready:true,quotaReason:'额度可用',reason:'旧文案',checkedAt:1000,primary:{usedPercent:20,resetsAt:2000}})`);
+  assert.equal(h.el('primary-percent').textContent,'80%');
+  assert.equal(h.el('quota-reason').textContent,'额度可用');
+  assert.match(h.el('desktop-state').textContent,/自动续跑暂不可用/);
+  assert.match(h.el('desktop-reason').textContent,/桌面接口未开放/);
+  assert.match(h.el('desktop-reason').textContent,/仍可查看任务列表和停止已有监控/);
+  assert.equal(h.el('desktop-status').className,'notice warning');
+  assert.equal(h.el('choose-task').disabled,false);
+  assert.equal(h.el('confirm-stop').disabled,false);
+  assert.equal(h.el('version').textContent,'App 26.test · CLI cli-test');
+  h.run('forget()');
+  assert.match(h.el('desktop-state').textContent,/待检查/);
+  assert.doesNotMatch(h.el('desktop-reason').textContent,/桌面接口未开放/);
+});
+
+test('desktop handshake is shown as requiring an individual check rather than permission to send',()=>{
+  const h=harness();
+  h.run(`renderQuota({app:{version:'26.test',build:'42'},ipc:'connected',reason:'ok',checkedAt:1000})`);
+  assert.match(h.el('desktop-state').textContent,/仍需逐任务检查/);
+  assert.equal(h.el('desktop-status').className,'notice');
+  assert.equal(h.el('version').textContent,'App 26.test · build 42');
+  h.run(`renderQuota({app:{version:'26.old'},reason:'older response',checkedAt:1000})`);
+  assert.equal(h.el('version').textContent,'App 26.old');
+  assert.match(h.el('desktop-state').textContent,/待检查/);
+});
+
+test('explicitly unavailable desktop transport rejects historical enrollment before any POST',async()=>{
+  const h=harness();h.choose(A);const check=h.run('checkTask()');
+  h.pending[0].reply({...h.result(A),source:'history',connection:'unavailable'});await check;
+  assert.equal(h.el('start-form').hidden,true);
+  assert.match(h.el('check-result').textContent,/桌面通道不可用/);
+  assert.doesNotMatch(h.el('check-result').textContent,/可以加入托管/);
+  await h.run('startTask({preventDefault(){}})');
+  assert.equal(h.pending.length,1);
+});
+
 test('archived conversations remain searchable when requested',()=>{
   const h=harness();h.run('threads[1].archived=true;renderThreads();');
   assert.equal(h.el('thread-options').children.length,1);
@@ -313,6 +351,16 @@ test('stale refresh failure cannot replace fresh records after reconnect',{timeo
   h.pending[0].reply({error:'old failure'},409);h.pending[1].reply({error:'old quota failure'},409);await old;
   assert.equal(h.el('watch-list').textContent,fresh);assert.equal(h.el('watch-error').textContent,'');
   assert.doesNotMatch(h.el('quota-reason').textContent,/old quota failure/);
+});
+
+test('old desktop status cannot replace a fresh disconnected-session check',{timeout:2000},async()=>{
+  const h=harness();h.run('connected=true');const old=h.run('refresh(true)');
+  h.run(`forget();connected=true;renderQuota({app:{version:'new'},ipc:'unavailable',ipcReason:'new unavailable',checkedAt:1000})`);
+  h.pending[0].reply([]);
+  h.pending[1].reply({app:{version:'old'},ipc:'connected',ipcReason:'old connected',checkedAt:900});await old;
+  assert.match(h.el('desktop-state').textContent,/暂不可用/);
+  assert.match(h.el('desktop-reason').textContent,/new unavailable/);
+  assert.doesNotMatch(h.el('desktop-reason').textContent,/old connected/);
 });
 
 test('delayed Web Lock cannot dispatch an old task under a replacement connection',{timeout:2000},async()=>{

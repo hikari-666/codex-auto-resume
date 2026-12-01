@@ -5,13 +5,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 from codex_resume.__main__ import main, parser
 from codex_resume.runtime import (_windows_package_family, codex_binary, default_app_path,
-                                  discover_app_path)
+                                  discover_app_path, windows_pipe_present)
 from codex_resume.web import APIError, Backend
 
 THREAD = '11111111-1111-4111-8111-111111111111'
@@ -23,6 +24,37 @@ APP_HOST_IMAGE = (r'C:\Program Files\WindowsApps\OpenAI.Codex_26.1103.4239.0_x64
                   r'2p2nqsd0c76g0\app\ChatGPT.exe')
 PYTHON_IMAGE = r'C:\Python312\python.exe'
 GONE_PARENT = 9000
+
+
+class PipePresenceTests(unittest.TestCase):
+    def probe(self, error=None):
+        api = Mock(ERROR_PIPE_BUSY=231)
+        api.CreateFile.return_value = 123
+        api.CreateFile.side_effect = error
+        with patch('codex_resume.runtime.platform_name', return_value='windows'), \
+             patch.dict(sys.modules, {'_winapi': api}):
+            result = windows_pipe_present()
+        return result, api
+
+    def test_present_pipe_is_closed_and_busy_pipe_is_still_present(self):
+        present, api = self.probe()
+        self.assertTrue(present)
+        api.CloseHandle.assert_called_once_with(123)
+        busy = OSError(); busy.winerror = 231
+        self.assertTrue(self.probe(busy)[0])
+
+    def test_only_missing_endpoints_are_reported_absent(self):
+        for code in (2, 3):
+            missing = FileNotFoundError(); missing.winerror = code
+            present, api = self.probe(missing)
+            self.assertFalse(present)
+            api.CloseHandle.assert_not_called()
+
+    def test_access_and_unknown_errors_are_not_misreported_as_absence(self):
+        for error in (PermissionError('denied'), OSError('probe failed')):
+            error.winerror = 5 if isinstance(error, PermissionError) else 87
+            with self.assertRaises(type(error)):
+                self.probe(error)
 
 
 class ProcessTable:

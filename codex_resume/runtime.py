@@ -31,8 +31,12 @@ def windows_pipe_present(endpoint=WINDOWS_PIPE):
         handle = _winapi.CreateFile(endpoint, 0, 0, _winapi.NULL,
                                     _winapi.OPEN_EXISTING, 0, _winapi.NULL)
     except OSError as exc:
-        # A busy endpoint still exists; only a missing one means "no App channel".
-        return getattr(exc, 'winerror', None) == _winapi.ERROR_PIPE_BUSY
+        # A busy endpoint exists. Access failures are not evidence it was removed.
+        if getattr(exc, 'winerror', None) == _winapi.ERROR_PIPE_BUSY:
+            return True
+        if getattr(exc, 'winerror', None) in (2, 3):
+            return False
+        raise
     _winapi.CloseHandle(handle)
     return True
 

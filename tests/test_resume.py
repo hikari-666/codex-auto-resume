@@ -327,6 +327,20 @@ class TaskDiscoveryTests(unittest.TestCase):
         return {'id': THREAD, 'ephemeral': False, 'turns': [
             {'id':'turn-1', 'status':status, 'error':{'codexErrorInfo':error}}]}
 
+    @patch('codex_resume.__main__.subprocess.Popen')
+    @patch('codex_resume.__main__.Store')
+    @patch('codex_resume.__main__.check_version')
+    @patch('codex_resume.__main__.inspect_task')
+    def test_cli_rejects_unavailable_channel_before_arming_or_spawning(
+            self, inspect, version, store, spawn):
+        from codex_resume.__main__ import main
+        inspect.return_value = {'canMonitor': False, 'connection': 'unavailable',
+                                'reason': '当前桌面通道不可用'}
+        with self.assertRaisesRegex(RuntimeError, '桌面通道不可用'):
+            main(['--app', '/fake/codex.exe', 'start', THREAD])
+        store.return_value.arm.assert_not_called()
+        spawn.assert_not_called()
+
     def test_history_never_authorizes_dispatch(self):
         for status, error in [('inProgress',None), ('failed','usageLimitExceeded')]:
             result = stored_assessment(self.stored(status,error), THREAD)
@@ -393,6 +407,49 @@ class TaskDiscoveryTests(unittest.TestCase):
         self.assertTrue(result['canMonitor'])
         self.assertEqual(result['source'], 'history')
         self.assertEqual(result['decision'], 'wait')
+
+    @patch('codex_resume.tasks.open_selected_thread', return_value=False)
+    @patch('codex_resume.tasks.ReadOnlyServer')
+    @patch('codex_resume.tasks.Desktop')
+    @patch('codex_resume.tasks.time.sleep')
+    def test_missing_channel_rejects_history_enrollment_without_reopen_polling(
+            self, sleep, desktop, server, open_thread):
+        desktop.return_value.__enter__.side_effect = ConnectionUnavailable()
+        reader = server.return_value.__enter__.return_value
+        for status, error, task_state in [('inProgress', None, 'running'),
+                                           ('failed', 'usageLimitExceeded', 'quota_limited')]:
+            with self.subTest(status=status):
+                desktop.reset_mock()
+                reader.query.side_effect = [{'data': [], 'nextCursor': None},
+                                            {'thread': self.stored()},
+                                            {'thread': self.stored(status, error)}]
+                result = inspect_task(Path('/home'), Path('/app'), THREAD)
+                self.assertFalse(result['canMonitor'])
+                self.assertEqual(result['decision'], 'stop')
+                self.assertEqual(result['connection'], 'unavailable')
+                self.assertEqual(result['source'], 'history')
+                self.assertEqual(result['taskState'], task_state)
+                self.assertIn('桌面通道不可用', result['reason'])
+                self.assertEqual(desktop.call_count, 1)
+        self.assertEqual(open_thread.call_count, 2)
+        sleep.assert_not_called()
+
+    @patch('codex_resume.tasks.open_selected_thread', side_effect=ConnectionUnavailable())
+    @patch('codex_resume.tasks.ReadOnlyServer')
+    @patch('codex_resume.tasks.Desktop')
+    @patch('codex_resume.tasks.time.sleep')
+    def test_failed_navigation_does_not_poll_or_claim_opened_thread(
+            self, sleep, desktop, server, open_thread):
+        desktop.return_value.__enter__.side_effect = ConnectionUnavailable()
+        reader = server.return_value.__enter__.return_value
+        reader.query.side_effect = [{'data': [], 'nextCursor': None},
+                                    {'thread': self.stored()},
+                                    {'thread': self.stored('inProgress')}]
+        result = inspect_task(Path('/home'), Path('/app'), THREAD)
+        self.assertEqual(result['connection'], 'waiting')
+        self.assertNotIn('openedSelectedThread', result)
+        self.assertEqual(desktop.call_count, 1)
+        sleep.assert_not_called()
 
     @patch('codex_resume.tasks.open_selected_thread')
     @patch('codex_resume.tasks.ReadOnlyServer')

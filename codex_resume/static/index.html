@@ -42,6 +42,7 @@
         </div>
         <div class="quota-note"><span class="dot" aria-hidden="true"></span><span id="quota-reason">只读取账户状态，不运行模型、不购买或重置额度。</span></div>
       </section>
+      <section id="desktop-status" class="notice" role="status" aria-live="polite"><strong id="desktop-state">原对话自动续跑 · 待检查</strong><p id="desktop-reason">连接控制台后检查桌面通道；额度可读取不代表可以自动续跑。</p></section>
       <section id="tasks" class="tasks-section" aria-labelledby="tasks-heading">
         <div class="section-top"><div><h2 id="tasks-heading">监控任务 <span id="task-count" class="subtle">0</span></h2><p class="section-description">选定长任务 → 等待额度恢复 → 在原对话继续。</p></div><button class="button primary" id="choose-task" disabled><span aria-hidden="true">＋</span> 托管长任务</button></div>
         <p id="watch-error" class="error" role="alert"></p>
@@ -49,7 +50,7 @@
         <p class="freshness" id="watch-updated">监控记录尚未读取</p>
       </section>
       <section class="how-it-works" aria-label="续跑如何工作"><div><span class="step-index">1</span><strong>识别额度失败</strong><p>正常完成或手动停止，不会续跑。</p></div><div><span class="step-index">2</span><strong>等待自然恢复</strong><p>同时检查五小时与每周额度。</p></div><div><span class="step-index">3</span><strong>在原任务继续</strong><p>保留模型设置，不跳过任何审批。</p></div></section>
-      <footer><span>续航 · 小而专注的 Codex 配套工具</span><span>macOS 已验证 · Windows 预览</span><button id="disconnect" class="text-button" hidden>断开此页面</button></footer>
+      <footer><span>续航 · 小而专注的 Codex 配套工具</span><span>兼容性以当前桌面通道和所选任务检查为准</span><button id="disconnect" class="text-button" hidden>断开此页面</button></footer>
     </section>
   </main>
 </div>

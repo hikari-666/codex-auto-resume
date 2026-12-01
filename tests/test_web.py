@@ -1,5 +1,7 @@
 """HTTP boundary tests use a fake backend, never a real account or business task."""
 import http.client
+from email.message import Message
+import io
 import json
 import socket
 import subprocess
@@ -10,7 +12,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from codex_resume.web import APIError, Backend, CompanionServer, serve
+from codex_resume.web import APIError, Backend, CompanionServer, Handler, serve
 
 THREAD = '11111111-1111-4111-8111-111111111111'
 
@@ -99,6 +101,72 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(code,200)
 
 
+class RejectedBodyTests(unittest.TestCase):
+    def handler(self, length, body=b'', content_type='application/json'):
+        handler = object.__new__(Handler)
+        handler.path = '/api/start'
+        handler.headers = Message()
+        for name, value in (('Host', '127.0.0.1:1234'), ('X-Resume-Token', 'fixture'),
+                            ('Content-Type', content_type), ('Content-Length', str(length))):
+            handler.headers[name] = value
+        handler.server = SimpleNamespace(authority='127.0.0.1:1234', origin='http://127.0.0.1:1234',
+                                         token='fixture', backend=unittest.mock.Mock())
+        handler.connection = unittest.mock.Mock()
+        handler.connection.gettimeout.return_value = 10
+        handler.rfile = io.BytesIO(body)
+        handler.send = unittest.mock.Mock()
+        return handler
+
+    def test_small_rejected_bodies_are_consumed_without_accepting_oversize_requests(self):
+        for body, content_type, status in ((b'{}', 'text/plain', 415),
+                                           (b'x' * 2049, 'application/json', 413)):
+            with self.subTest(status=status):
+                handler = self.handler(len(body), body, content_type)
+                handler.do_POST()
+                self.assertEqual(handler.rfile.tell(), len(body))
+                self.assertEqual(handler.send.call_args.args[0], status)
+                handler.server.backend.mutate.assert_not_called()
+                handler.connection.settimeout.assert_called_with(10)
+
+    def test_drain_is_skipped_for_unbounded_or_ambiguous_framing(self):
+        for length, extra in ((65537, None), ('9' * 1000, None), ('invalid', None),
+                               (2, ('Content-Length', '2')), (2, ('Transfer-Encoding', 'chunked'))):
+            handler = self.handler(length, b'{}')
+            if extra:
+                handler.headers[extra[0]] = extra[1]
+            handler.discard_rejected_body()
+            self.assertEqual(handler.rfile.tell(), 0)
+            handler.connection.settimeout.assert_not_called()
+
+    def test_drain_deadline_is_total_even_if_a_slow_client_keeps_sending(self):
+        handler = self.handler(4)
+        handler.rfile = unittest.mock.Mock()
+        handler.rfile.read1.return_value = b'x'
+        with patch('codex_resume.web.time.monotonic', side_effect=[100, 100.05, 100.21]):
+            handler.discard_rejected_body()
+        handler.rfile.read1.assert_called_once_with(4)
+        self.assertLessEqual(handler.connection.settimeout.call_args_list[0].args[0], 0.2)
+        handler.connection.settimeout.assert_called_with(10)
+
+    def test_rejected_body_timeout_still_sends_error_and_restores_socket_timeout(self):
+        handler = self.handler(2, content_type='text/plain')
+        handler.rfile = unittest.mock.Mock()
+        handler.rfile.read1.side_effect = socket.timeout()
+        handler.do_POST()
+        self.assertEqual(handler.send.call_args.args[0], 415)
+        handler.connection.settimeout.assert_called_with(10)
+        handler.server.backend.mutate.assert_not_called()
+
+    def test_already_consumed_invalid_json_is_not_drained_twice(self):
+        handler = self.handler(1, b'{')
+        with patch.object(handler, 'discard_rejected_body') as discard:
+            handler.do_POST()
+        discard.assert_not_called()
+        self.assertEqual(handler.rfile.tell(), 1)
+        self.assertEqual(handler.send.call_args.args[0], 400)
+        handler.server.backend.mutate.assert_not_called()
+
+
 class BackendTests(unittest.TestCase):
     def setUp(self):
         self.backend=Backend(SimpleNamespace(home=Path('/tmp/home'),app=Path('/tmp/app'),state_dir=Path('/tmp/state')))
@@ -144,6 +212,22 @@ class BackendTests(unittest.TestCase):
             first=self.backend.quota(); second=self.backend.quota()
             self.assertEqual(first,second); self.assertEqual(command.call_count,1)
             self.assertNotIn('credits',first)
+            self.assertEqual(first['quotaRead'], 'unknown')
+            self.assertEqual(first['quotaReason'], 'ok')
+            self.assertEqual(first['ipcReason'], '')
+    def test_quota_exposes_desktop_unavailability_separately_from_available_usage(self):
+        raw={'app':{'version':'test','cliVersion':'cli-test'},'ipc':'unavailable',
+             'quotaRead':'ok','ready':True,'reason':'usage available',
+             'quotaReason':'usage available','ipcReason':'desktop transport missing',
+             'rateLimits':{'primary':{'usedPercent':10},'credits':{'balance':'private'}}}
+        with patch.object(self.backend,'command',return_value=raw):
+            value=self.backend.quota()
+        self.assertTrue(value['ready'])
+        self.assertEqual(value['quotaRead'], 'ok')
+        self.assertEqual(value['quotaReason'], 'usage available')
+        self.assertEqual(value['ipc'], 'unavailable')
+        self.assertEqual(value['ipcReason'], 'desktop transport missing')
+        self.assertNotIn('credits',value)
     def test_command_timeout_no_retry(self):
         import subprocess
         with patch('codex_resume.web.subprocess.run',side_effect=subprocess.TimeoutExpired('test',65)) as run:

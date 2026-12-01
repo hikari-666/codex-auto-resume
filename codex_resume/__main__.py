@@ -257,7 +257,7 @@ def main(argv=None):
         version = check_version(args.app)
     if args.command == 'check':
         result = inspect_task(args.home, args.app, args.thread, list_timeout=args.list_timeout)
-        output(dict(result, note='只读检查；没有打开任务、开启托管或发送消息'))
+        output(dict(result, note='只读检查；没有开启托管或发送消息；仅在桌面通道可用时可能请求加载所选原对话'))
         return
     if args.command == 'doctor':
         output(diagnose(args.home, args.app, version))

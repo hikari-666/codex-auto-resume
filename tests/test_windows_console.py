@@ -1,0 +1,190 @@
+"""Run the launch script with fake listeners, HTTP, browser, and task commands."""
+from pathlib import Path
+import os
+import subprocess
+import tempfile
+import unittest
+import uuid
+
+
+ROOT = Path(__file__).resolve().parent.parent
+SHELL = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+TOKEN = 'fixture_connection_token'
+
+
+@unittest.skipUnless(os.name == 'nt', 'Windows PowerShell launch reference')
+class WindowsConsoleTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.repo = self.root / 'repo'
+        examples = self.repo / 'examples/windows'
+        examples.mkdir(parents=True)
+        state = self.root / '.codex-auto-resume'
+        state.mkdir()
+        self.log = state / 'web-console.log'
+        self.browser = self.root / 'browser.txt'
+        self.popup = self.root / 'popup.txt'
+        self.task = self.root / 'task.txt'
+        self.started = self.root / 'started.txt'
+        self.prefix = 'Codex-Auto-Resume-Test-' + uuid.uuid4().hex + '-'
+        source = (ROOT / 'examples/windows/web-control.ps1').read_text(encoding='utf-8-sig')
+        # Isolate mutex names and replace only the native launcher with a fake script.
+        source = source.replace('Codex-Auto-Resume-Web-', self.prefix).replace("'resume.cmd'", "'resume-fixture.ps1'")
+        self.script = examples / 'web-control.ps1'
+        self.script.write_text(source, encoding='utf-8-sig')
+        (self.repo / 'resume-fixture.ps1').write_text(
+            "[IO.File]::WriteAllText('" + str(self.started) + "','started'); "
+            "Write-Output '连接凭据：" + TOKEN + "'; $global:LASTEXITCODE=0\n", encoding='utf-8-sig')
+
+    def run_script(self, mode, listener=True, authenticated=True, response='[]'):
+        wrapper = self.root / 'wrapper.ps1'
+        wrapper.write_text(r'''
+$ErrorActionPreference='Stop'
+$env:USERPROFILE=$PSScriptRoot
+function Get-NetTCPConnection {
+    if (LISTENER -or $script:fixtureStarted) { [pscustomobject]@{LocalAddress='127.0.0.1'} }
+}
+function Invoke-WebRequest {
+    if (AUTHENTICATED) { return [pscustomobject]@{StatusCode=200;Content='RESPONSE'} }
+    throw 'rejected fixture_connection_token'
+}
+function Start-ScheduledTask {
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'task.txt'),'started')
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot '.codex-auto-resume/web-console.log'),'连接凭据：fixture_connection_token')
+    $script:fixtureStarted=$true
+}
+function Start-Process { param($FilePath) [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'browser.txt'),$FilePath) }
+function New-Object {
+    param($ComObject)
+    if ($ComObject -ne 'WScript.Shell') { throw 'Unexpected COM object' }
+    $result=[pscustomobject]@{}
+    $result | Add-Member -MemberType ScriptMethod -Name Popup -Value {
+        param($Message) [IO.File]::WriteAllText((Join-Path $env:USERPROFILE 'popup.txt'),$Message); return 0
+    }
+    return $result
+}
+& (Join-Path $PSScriptRoot 'repo/examples/windows/web-control.ps1') -MODE
+exit $LASTEXITCODE
+'''.replace('LISTENER', '$true' if listener else '$false')
+              .replace('AUTHENTICATED', '$true' if authenticated else '$false')
+              .replace('RESPONSE', response.replace("'", "''"))
+              .replace('-MODE', '-' + mode), encoding='utf-8-sig')
+        return subprocess.run([str(SHELL), '-NoLogo', '-NoProfile', '-NonInteractive',
+                               '-ExecutionPolicy', 'RemoteSigned', '-File', str(wrapper)],
+                              encoding='utf-8', errors='replace', capture_output=True, timeout=15,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
+
+    def test_existing_authenticated_service_keeps_credential_log(self):
+        self.log.write_text('连接凭据：' + TOKEN + '\n', encoding='utf-8-sig')
+        before = self.log.read_bytes()
+        result = self.run_script('Serve')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.log.read_bytes(), before)
+        self.assertFalse(self.started.exists())
+
+    def test_unknown_listener_does_not_overwrite_log(self):
+        self.log.write_text('unrelated original log\n', encoding='utf-8-sig')
+        before = self.log.read_bytes()
+        result = self.run_script('Serve')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.log.read_bytes(), before)
+        self.assertFalse(self.started.exists())
+
+    def test_occupied_port_with_rejected_token_does_not_start_second_server(self):
+        self.log.write_text('连接凭据：' + TOKEN + '\n', encoding='utf-8-sig')
+        before = self.log.read_bytes()
+        result = self.run_script('Serve', authenticated=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.log.read_bytes(), before)
+        self.assertNotIn(TOKEN, result.stdout + result.stderr)
+        self.assertFalse(self.started.exists())
+
+    def test_normal_start_still_calls_original_launch_path(self):
+        self.log.write_text('old inactive credential\n', encoding='utf-8-sig')
+        result = self.run_script('Serve', listener=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.started.exists())
+        self.assertIn(TOKEN, self.log.read_text(encoding='utf-8-sig'))
+
+    def test_another_launcher_holding_mutex_cannot_erase_log(self):
+        self.log.write_text('untouched log\n', encoding='utf-8-sig')
+        before = self.log.read_bytes()
+        holder_script = ("$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+                         "$m=[Threading.Mutex]::new($true,('Local\\" + self.prefix + "'+$sid)); "
+                         "Write-Output 'locked'; $null=[Console]::In.ReadLine(); $m.ReleaseMutex(); $m.Dispose()")
+        holder = subprocess.Popen([str(SHELL), '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', holder_script],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  encoding='utf-8', errors='replace', creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), 'locked')
+            result = self.run_script('Serve', listener=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.log.read_bytes(), before)
+            self.assertFalse(self.started.exists())
+        finally:
+            holder.communicate('\n', timeout=10)
+
+    def test_open_uses_current_credential_without_starting_a_task(self):
+        self.log.write_text('连接凭据：' + TOKEN + '\n', encoding='utf-8-sig')
+        result = self.run_script('Open')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.browser.read_text(), 'http://127.0.0.1:8765/#token=' + TOKEN)
+        self.assertFalse(self.task.exists())
+
+    def test_open_waits_for_a_new_service_and_uses_its_credential(self):
+        result = self.run_script('Open', listener=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.task.exists())
+        self.assertEqual(self.browser.read_text(), 'http://127.0.0.1:8765/#token=' + TOKEN)
+
+    def test_open_missing_credential_fails_early_with_specific_reason(self):
+        result = self.run_script('Open')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('缺少连接凭据', self.popup.read_text(encoding='utf-8-sig'))
+        self.assertFalse(self.browser.exists())
+        self.assertFalse(self.task.exists())
+
+    def test_open_rejected_credential_redacts_it_from_failure(self):
+        self.log.write_text('连接凭据：' + TOKEN + '\n', encoding='utf-8-sig')
+        result = self.run_script('Open', authenticated=False)
+        self.assertNotEqual(result.returncode, 0)
+        message = self.popup.read_text(encoding='utf-8-sig')
+        self.assertIn('凭据验证失败', message)
+        self.assertNotIn(TOKEN, message)
+        self.assertFalse(self.task.exists())
+
+    def test_http_200_with_unrelated_or_invalid_content_cannot_reuse_service(self):
+        invalid = (
+            '<html>unrelated application</html>', '{}', '[', '[null]', '[[]]',
+            '[{"thread_id":"not-a-uuid","enabled":1,"status":"watching"}]',
+            '[{"thread_id":"11111111-1111-4111-8111-111111111111","enabled":2,"status":"watching"}]',
+            '[{"thread_id":"11111111-1111-4111-8111-111111111111","enabled":true,"status":42}]',
+        )
+        for mode in ('Serve', 'Open'):
+            for response in invalid:
+                with self.subTest(mode=mode, response=response):
+                    self.log.write_text('连接凭据：' + TOKEN + '\n', encoding='utf-8-sig')
+                    before = self.log.read_bytes()
+                    result = self.run_script(mode, response=response)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(self.log.read_bytes(), before)
+                    self.assertFalse(self.started.exists())
+                    self.assertFalse(self.browser.exists())
+                    if mode == 'Open':
+                        self.assertIn('凭据验证失败', self.popup.read_text(encoding='utf-8-sig'))
+
+    def test_valid_records_allow_boolean_and_integer_enabled_values(self):
+        for enabled in ('true', 'false', '0', '1'):
+            with self.subTest(enabled=enabled):
+                self.log.write_text('连接凭据：' + TOKEN + '\n', encoding='utf-8-sig')
+                response = ('[{"thread_id":"11111111-1111-4111-8111-111111111111",'
+                            '"enabled":' + enabled + ',"status":"watching"}]')
+                result = self.run_script('Open', response=response)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.browser.read_text(), 'http://127.0.0.1:8765/#token=' + TOKEN)
+
+
+if __name__ == '__main__':
+    unittest.main()
