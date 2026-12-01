@@ -158,6 +158,8 @@ exit $LASTEXITCODE
     def test_http_200_with_unrelated_or_invalid_content_cannot_reuse_service(self):
         invalid = (
             '<html>unrelated application</html>', '{}', '[', '[null]', '[[]]',
+            '[0]', '[true]', '["not a record"]',
+            '[[{"thread_id":"11111111-1111-4111-8111-111111111111","enabled":1,"status":"watching"}]]',
             '[{"thread_id":"not-a-uuid","enabled":1,"status":"watching"}]',
             '[{"thread_id":"11111111-1111-4111-8111-111111111111","enabled":2,"status":"watching"}]',
             '[{"thread_id":"11111111-1111-4111-8111-111111111111","enabled":true,"status":42}]',
@@ -184,6 +186,28 @@ exit $LASTEXITCODE
                 result = self.run_script('Open', response=response)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.browser.read_text(), 'http://127.0.0.1:8765/#token=' + TOKEN)
+
+    def test_multiple_valid_records_are_validated_individually(self):
+        import json
+        rows = [
+            {'thread_id': '11111111-1111-4111-8111-111111111111',
+             'enabled': 0, 'status': 'stopped', 'attempts': 1},
+            {'thread_id': '22222222-2222-4222-8222-222222222222',
+             'enabled': True, 'status': 'watching', 'attempts': 0},
+            {'thread_id': '33333333-3333-4333-8333-333333333333',
+             'enabled': False, 'status': 'paused', 'attempts': 2},
+        ]
+        for mode in ('Serve', 'Open'):
+            with self.subTest(mode=mode):
+                self.log.write_text('连接凭据：' + TOKEN + '\n', encoding='utf-8-sig')
+                before = self.log.read_bytes()
+                result = self.run_script(mode, response=json.dumps(rows))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.log.read_bytes(), before)
+                self.assertFalse(self.started.exists())
+                self.assertFalse(self.task.exists())
+                if mode == 'Open':
+                    self.assertEqual(self.browser.read_text(), 'http://127.0.0.1:8765/#token=' + TOKEN)
 
 
 if __name__ == '__main__':

@@ -24,11 +24,11 @@ function Get-ConsoleUrl {
         if ($response.StatusCode -ne 200) { throw '服务没有返回成功状态。' }
         $content = ([string]$response.Content).Trim()
         if (-not $content.StartsWith('[')) { throw '本机接口返回的不是监控记录 JSON 数组。' }
-        $rows = @(ConvertFrom-Json -InputObject $content -ErrorAction Stop)
+        $rows = ConvertFrom-Json -InputObject $content -ErrorAction Stop
         if ($content -notmatch '^\[\s*\]$') {
             foreach ($row in $rows) {
                 $validEnabled = $row.enabled -is [bool] -or (($row.enabled -is [int] -or $row.enabled -is [long]) -and $row.enabled -in @(0, 1))
-                if ($row.thread_id -isnot [string] -or $row.thread_id -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -or -not $validEnabled -or $row.status -isnot [string]) {
+                if ($row -isnot [pscustomobject] -or $row.thread_id -isnot [string] -or $row.thread_id -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' -or -not $validEnabled -or $row.status -isnot [string]) {
                     throw '本机接口返回的监控记录缺少有效的 thread_id、enabled 或 status。'
                 }
             }
