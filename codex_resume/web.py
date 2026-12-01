@@ -45,9 +45,12 @@ class Backend:
     def __init__(self, args):
         self.args = args
         self.quota_lock = threading.Lock()
+        self.threads_lock = threading.Lock()
         self.mutation_lock = threading.Lock()
         self.cached_quota = None
         self.cached_at = 0
+        self.cached_threads = None
+        self.threads_cached_at = 0
 
     def command(self, *parts):
         cmd = [sys.executable, '-m', 'codex_resume', '--home', str(self.args.home)]
@@ -77,10 +80,16 @@ class Backend:
         return self.command('status')
 
     def threads(self):
-        rows = self.command('list')
-        return [{'id': row['id'], 'title': row.get('name') or (row.get('preview') or '未命名任务')[:120],
-                 'cwd': row.get('cwd', ''), 'archived': row.get('archived', False),
-                 'updatedAt': row.get('updatedAt')} for row in rows]
+        # Discovery is display-only; check/start still read fresh task state.
+        with self.threads_lock:
+            if self.cached_threads is None or time.monotonic() - self.threads_cached_at >= 15:
+                rows = self.command('list')
+                value = [{'id': row['id'], 'title': row.get('name') or (row.get('preview') or '未命名任务')[:120],
+                          'cwd': row.get('cwd', ''), 'archived': row.get('archived', False),
+                          'updatedAt': row.get('updatedAt')} for row in rows]
+                self.cached_threads = value
+                self.threads_cached_at = time.monotonic()
+            return self.cached_threads
 
     def check(self, value):
         return self.command('check', thread_id(value))

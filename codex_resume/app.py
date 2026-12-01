@@ -87,10 +87,10 @@ def open_selected_thread(app_path, thread_id, system=None):
     connection, so the check falls straight back to read-only history.
     """
     system = system or platform_name()
-    check_version(app_path, system)
     target = str(uuid.UUID(thread_id))
     if system == 'windows' and not windows_pipe_present():
         return False
+    check_version(app_path, system)
     command = (['cmd.exe', '/d', '/s', '/c', 'start', '', 'codex://threads/' + target]
                if system == 'windows' else
                ['/usr/bin/open', '-g', '-a', str(app_path), 'codex://threads/' + target])
@@ -187,10 +187,10 @@ class Desktop:
         self.state_generation = 0
 
     def __enter__(self):
+        if self.system == 'windows' and self.transport_factory is None and not windows_pipe_present():
+            raise ConnectionUnavailable('当前 Codex App 的桌面通道不可用；只能使用只读历史')
         self.app_info = check_version(self.app_path, self.system)
         if self.system == 'windows':
-            if self.transport_factory is None and not windows_pipe_present():
-                raise ConnectionUnavailable('新版 Codex App 没有提供旧桌面通道；只能使用只读历史')
             self.sock = (self.transport_factory or WindowsPipe)(WINDOWS_PIPE, self.timeout)
             try:
                 result = self.request('initialize', {'clientType': 'codex-auto-resume'}, 0)

@@ -541,12 +541,14 @@ class TaskDiscoveryTests(unittest.TestCase):
         """No deep link means no conversation window popping up on enrollment."""
         self.assertFalse(open_selected_thread('C:/App/codex.exe', THREAD, system='windows'))
         run.assert_not_called()
+        version.assert_not_called()
 
     @patch('codex_resume.app.windows_pipe_present', return_value=True)
     @patch('codex_resume.app.subprocess.run')
     @patch('codex_resume.app.check_version')
     def test_windows_navigation_still_works_with_a_desktop_channel(self, version, run, present):
         self.assertTrue(open_selected_thread('C:/App/codex.exe', THREAD, system='windows'))
+        version.assert_called_once_with('C:/App/codex.exe', 'windows')
         self.assertEqual(run.call_args.args[0][:6],
                          ['cmd.exe', '/d', '/s', '/c', 'start', ''])
         self.assertEqual(run.call_args.args[0][-1], 'codex://threads/' + THREAD)
@@ -557,6 +559,7 @@ class TaskDiscoveryTests(unittest.TestCase):
         with self.assertRaises(ConnectionUnavailable):
             with Desktop('/unused', system='windows'):
                 pass
+        version.assert_not_called()
 
     @patch('codex_resume.app.subprocess.run')
     @patch('codex_resume.app.check_version')

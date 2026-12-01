@@ -221,9 +221,106 @@ test('reopening the picker restores the recent limit after expanding all',async(
   h.el('show-more-threads').emit('click');
   assert.equal(h.el('thread-options').children.length,12);
   h.el('task-dialog').close();
-  const next=h.run('openChooser()');h.pending[1].reply(rows);await next;
+  const next=h.run('openChooser()');await next;
+  assert.equal(h.pending.length,1);
   assert.equal(h.el('thread-options').children.length,10);
   assert.equal(h.el('show-more-threads').attrs['aria-expanded'],'false');
+});
+
+test('login and an opened picker share the same cold conversation request',async()=>{
+  const h=harness();h.el('login-button').className='utton';h.el('login-form').append(h.el('login-button'));
+  const login=h.run("token='fixture-token';login()");
+  h.pending[0].reply([]);await new Promise(setImmediate);
+  const picker=h.run('openChooser()');
+  const requests=h.pending.filter(p=>p.url==='/api/threads');
+  assert.equal(requests.length,1);
+  requests[0].reply([{id:A,title:'Loaded once'}]);
+  await picker;await new Promise(setImmediate);
+  for(const p of h.pending.filter(p=>p.url!=='/api/threads'))p.reply(p.url==='/api/quota'?{app:{},ipc:'unavailable',checkedAt:1}:[]);
+  await login;
+  assert.match(h.el('thread-options').textContent,/Loaded once/);
+  assert.equal(h.pending.filter(p=>p.url==='/api/threads').length,1);
+});
+
+test('fresh conversations including an empty list reopen without a network wait',async()=>{
+  for(const rows of [[{id:A,title:'Cached task'}],[]]){
+    const h=harness();const first=h.run('openChooser()');
+    h.pending[0].reply(rows);await first;h.el('task-dialog').close();
+    const next=h.run('openChooser()');
+    assert.match(h.el('thread-options').textContent,rows.length?/Cached task/:/暂无本地对话/);
+    assert.equal(h.pending.length,1);
+    await next;
+  }
+});
+
+test('an expired conversation list stays visible while a new list loads',async()=>{
+  const h=harness();const first=h.run('openChooser()');
+  h.pending[0].reply([{id:A,title:'Previous title'}]);await first;h.el('task-dialog').close();
+  h.run('threadsLoadedAt=Date.now()-15001');
+  const next=h.run('openChooser()');
+  assert.match(h.el('thread-options').textContent,/Previous title/);
+  assert.match(h.el('thread-count').textContent,/上次列表.*后台更新/);
+  h.pending[1].reply([{id:B,title:'Updated title'}]);await next;
+  assert.match(h.el('thread-options').textContent,/Updated title/);
+  assert.doesNotMatch(h.el('thread-options').textContent,/Previous title/);
+  assert.doesNotMatch(h.el('thread-count').textContent,/上次列表/);
+});
+
+test('failed list refresh preserves old rows without making them fresh',async()=>{
+  const h=harness();const first=h.run('openChooser()');
+  h.pending[0].reply([{id:A,title:'Still visible'}]);await first;h.el('task-dialog').close();
+  h.run('threadsLoadedAt=Date.now()-15001');const previous=h.run('threadsLoadedAt');
+  const next=h.run('openChooser()');h.pending[1].reject(new Error('offline'));await next;
+  assert.match(h.el('thread-options').textContent,/Still visible/);
+  assert.match(h.el('thread-error').textContent,/offline.*上次列表/);
+  assert.doesNotMatch(h.el('thread-count').textContent,/正在后台更新/);
+  assert.equal(h.run('threadsLoadedAt'),previous);
+  const retry=h.run('openChooser()');assert.equal(h.pending.length,3);
+  h.pending[2].reply([]);await retry;
+});
+
+test('late old-session list success or failure cannot clear a new in-flight request',async()=>{
+  for(const failed of [false,true]){
+    const h=harness();const old=h.run('loadThreads()').catch(error=>error);
+    h.run("forget();token='new-session'");
+    const current=h.run('loadThreads()');
+    h.pending[0].reply(failed?{error:'old failure'}:[{id:A,title:'Old session'}],failed?401:200);
+    await old;
+    assert.equal(h.run('threadsLoadedAt'),0);
+    assert.equal(h.run('threads.length'),0);
+    assert.equal(h.run('loadThreads()'),current);
+    assert.equal(h.pending.length,2);
+    h.pending[1].reply([{id:B,title:'New session'}]);await current;
+    assert.equal(h.run('threads[0].title'),'New session');
+  }
+});
+
+test('closing a pending picker leaves its late result cached without changing the closed view',async()=>{
+  const h=harness();const first=h.run('openChooser()');
+  h.el('task-dialog').close();h.el('thread-options').textContent='Closed view';
+  h.pending[0].reply([{id:A,title:'Late cached task'}]);await first;
+  assert.equal(h.el('task-dialog').open,false);
+  assert.equal(h.el('thread-options').textContent,'Closed view');
+  await h.run('openChooser()');
+  assert.match(h.el('thread-options').textContent,/Late cached task/);
+  assert.equal(h.pending.length,1);
+});
+
+test('starting a new login invalidates both the display cache and an old in-flight read',async()=>{
+  const h=harness();h.el('login-button').className='utton';h.el('login-form').append(h.el('login-button'));
+  const loaded=h.run('loadThreads()');h.pending[0].reply([{id:A,title:'Previous login'}]);await loaded;
+  h.run('threadsLoadedAt=Date.now()-15001');
+  const old=h.run('loadThreads()').catch(error=>error);
+  const login=h.run("token='new-login';login()");
+  assert.equal(h.run('threadsLoadedAt'),0);assert.equal(h.run('threads.length'),0);
+  assert.equal(h.run('threadsRequest'),null);
+  h.pending[2].reply([]);await new Promise(setImmediate);
+  h.pending[1].reply([{id:A,title:'Stale login'}]);await old;
+  const current=h.pending.filter((p,i)=>i>2 && p.url==='/api/threads');
+  assert.equal(current.length,1);current[0].reply([{id:B,title:'Current login'}]);
+  await new Promise(setImmediate);
+  for(const p of h.pending.filter((p,i)=>i>2 && p.url!=='/api/threads'))p.reply(p.url==='/api/quota'?{app:{},ipc:'unavailable',checkedAt:1}:[]);
+  await login;assert.equal(h.run('threads[0].title'),'Current login');
 });
 
 test('ordinary task selection and watch cards do not display internal UUIDs',()=>{

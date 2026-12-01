@@ -170,6 +170,95 @@ class RejectedBodyTests(unittest.TestCase):
 class BackendTests(unittest.TestCase):
     def setUp(self):
         self.backend=Backend(SimpleNamespace(home=Path('/tmp/home'),app=Path('/tmp/app'),state_dir=Path('/tmp/state')))
+    def test_thread_list_cache_expires_fifteen_seconds_after_query_completion(self):
+        clock = [100.0]
+        calls = []
+        def query(name):
+            calls.append(name)
+            clock[0] += 10  # The query itself may be slow.
+            return [{'id': THREAD, 'name': 'query-' + str(len(calls))}]
+        with patch('codex_resume.web.time.monotonic', side_effect=lambda: clock[0]), \
+             patch.object(self.backend, 'command', side_effect=query):
+            first = self.backend.threads()
+            clock[0] = 124.9
+            self.assertEqual(self.backend.threads(), first)
+            self.assertEqual(calls, ['list'])
+            clock[0] = 125.0
+            second = self.backend.threads()
+            self.assertEqual(second[0]['title'], 'query-2')
+            self.assertEqual(calls, ['list', 'list'])
+    def test_empty_thread_list_is_a_valid_cached_result(self):
+        with patch.object(self.backend, 'command', return_value=[]) as command:
+            self.assertEqual(self.backend.threads(), [])
+            self.assertEqual(self.backend.threads(), [])
+            command.assert_called_once_with('list')
+    def test_concurrent_thread_list_requests_share_one_successful_query(self):
+        entered = threading.Event()
+        release = threading.Event()
+        second_started = threading.Event()
+        second_query = threading.Event()
+        results, failures = [], []
+        def query(name):
+            if command.call_count > 1:
+                second_query.set()
+            entered.set()
+            if not release.wait(2):
+                raise RuntimeError('test query was not released')
+            return [{'id': THREAD, 'name': 'shared'}]
+        def request(started=None):
+            if started:
+                started.set()
+            try:
+                results.append(self.backend.threads())
+            except Exception as error:
+                failures.append(error)
+        with patch.object(self.backend, 'command', side_effect=query) as command:
+            first = threading.Thread(target=request)
+            second = threading.Thread(target=request, args=(second_started,))
+            first.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                second.start()
+                self.assertTrue(second_started.wait(1))
+                self.assertFalse(second_query.wait(.05))
+            finally:
+                release.set()
+                first.join(2)
+                if second.ident is not None:
+                    second.join(2)
+            self.assertFalse(first.is_alive())
+            self.assertFalse(second.is_alive())
+            self.assertEqual(failures, [])
+            self.assertEqual(len(results), 2)
+            self.assertEqual(results[0], results[1])
+            command.assert_called_once_with('list')
+    def test_failed_thread_list_refresh_is_not_cached_or_reported_as_fresh(self):
+        clock = [100.0]
+        rows = [{'id': THREAD, 'name': 'first'}]
+        with patch('codex_resume.web.time.monotonic', side_effect=lambda: clock[0]), \
+             patch.object(self.backend, 'command', side_effect=[APIError('initial failure'), rows,
+                                                               APIError('refresh failure'), []]) as command:
+            with self.assertRaisesRegex(APIError, 'initial failure'):
+                self.backend.threads()
+            self.assertEqual(self.backend.threads()[0]['title'], 'first')
+            clock[0] = 115.0
+            with self.assertRaisesRegex(APIError, 'refresh failure'):
+                self.backend.threads()
+            self.assertEqual(self.backend.threads(), [])
+            self.assertEqual(command.call_count, 4)
+    def test_thread_list_cache_does_not_cache_checks_or_monitoring_operations(self):
+        with patch.object(self.backend, 'command', return_value=[]) as command:
+            self.backend.threads()
+            for _ in range(2):
+                self.backend.check(THREAD)
+                self.backend.watches()
+                self.backend.mutate('stop', {'threadId': THREAD})
+                self.backend.mutate('start', {'threadId': THREAD, 'confirmed': True})
+            self.backend.threads()
+            names = [call.args[0] for call in command.call_args_list]
+            self.assertEqual(names.count('list'), 1)
+            for name in ('check', 'status', 'stop', 'start'):
+                self.assertEqual(names.count(name), 2)
     def test_start_requires_confirmation_uuid_budget_and_only_supported_fields(self):
         good={'threadId':THREAD,'confirmed':True,'maxResumes':1}
         cases=[{}, [], dict(good,confirmed=False),dict(good,threadId='; rm file'),

@@ -302,6 +302,7 @@ class WindowsDiscoveryTests(unittest.TestCase):
     def test_web_recovers_when_the_engine_appears_and_then_changes(self):
         args = parser().parse_args(['--home', str(self.local), '--state-dir', str(self.local), 'web'])
         backend = Backend(args)
+        clock = [100.0]
 
         def invoke_cli(argv, **_):
             stream = io.StringIO()
@@ -316,7 +317,8 @@ class WindowsDiscoveryTests(unittest.TestCase):
             if not path.is_file():
                 raise RuntimeError('engine missing')
 
-        with patch('codex_resume.web.subprocess.run', side_effect=invoke_cli), \
+        with patch('codex_resume.web.time.monotonic', side_effect=lambda: clock[0]), \
+                patch('codex_resume.web.subprocess.run', side_effect=invoke_cli), \
                 patch('codex_resume.__main__.discover_app_path', side_effect=self.discover), \
                 patch('codex_resume.__main__.check_version', side_effect=check_version), \
                 patch('codex_resume.__main__.codex_binary',
@@ -332,6 +334,9 @@ class WindowsDiscoveryTests(unittest.TestCase):
             reader.reset_mock()
             first.unlink()
             second = self.binary('second', 'codex.exe')
+            self.assertEqual(backend.threads(), [])
+            reader.assert_not_called()  # Display metadata stays cached briefly.
+            clock[0] += 15
             self.assertEqual(backend.threads(), [])
             reader.assert_called_once_with(second, self.local)
 

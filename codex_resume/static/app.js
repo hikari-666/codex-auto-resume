@@ -10,6 +10,8 @@ if (fragment.has('token')) {
 let connected = false;
 let authGeneration = 0;
 let threads = [];
+let threadsLoadedAt = 0;
+let threadsRequest = null;
 let checked = null;
 let selectedStop = null;
 let reading = false;
@@ -116,7 +118,7 @@ function forget() {
   refreshGeneration += 1; reading=false; lastWatchRead=0;
   token = ''; sessionStorage.removeItem('relay-token'); connectedUI(false);
   const loginButton=$('login-form').querySelector('button');if(loginButton)busy(loginButton,false,'连接');
-  quota = null; threads = []; checked = null; lastQuotaFetch = 0; assessments.clear();
+  quota = null; threads = []; threadsLoadedAt = 0; threadsRequest = null; checked = null; lastQuotaFetch = 0; assessments.clear();
   if ($('task-dialog').open) $('task-dialog').close();
   if ($('stop-dialog').open) $('stop-dialog').close();
   $('watch-list').replaceChildren(node('p', 'empty-state', '已断开页面。后台监控不会因此停止；请重新连接后查看或停止。'));
@@ -143,6 +145,20 @@ async function api(path, data) {
   if (!response.ok) { const error=new Error(result.error || '服务暂时不可用，请稍后刷新。');error.status=response.status;throw error; }
   return result;
   } finally { clearTimeout(timeout); }
+}
+function loadThreads() {
+  const generation=authGeneration;
+  // Cache display metadata only; checking and starting a task still use live requests.
+  if(threadsLoadedAt && Date.now()-threadsLoadedAt<15000) return Promise.resolve(threads);
+  if(threadsRequest?.generation===generation) return threadsRequest.promise;
+  const request={generation};
+  request.promise=api('threads').then(rows=>{
+    if(generation!==authGeneration) throw new Error('连接已变化，请重新读取。');
+    if(!Array.isArray(rows)) throw new Error('本地对话列表格式不正确，请重新读取。');
+    threads=rows; threadsLoadedAt=Date.now(); return rows;
+  }).finally(()=>{if(threadsRequest===request) threadsRequest=null;});
+  threadsRequest=request;
+  return request.promise;
 }
 function renderDesktopStatus(value) {
   const status=value?.ipc;
@@ -228,6 +244,7 @@ async function login(event) {
   event?.preventDefault();
   const generation=++authGeneration;
   refreshGeneration+=1;reading=false;lastWatchRead=0;
+  threads=[];threadsLoadedAt=0;threadsRequest=null;
   if(event) { token=$('token').value.trim(); sessionStorage.setItem('relay-token',token); }
   if(!token) return;
   const button=$('login-form').querySelector('button'); busy(button,true,'连接中…'); $('login-error').textContent='';
@@ -235,7 +252,7 @@ async function login(event) {
     const readStarted=Date.now();
     const rows=await api('watches'); if(generation!==authGeneration)return;
     connectedUI(true); $('token').value=''; renderWatches(rows,readStarted); notice('');
-    await Promise.allSettled([refresh(true), api('threads').then(async data=>{if(generation!==authGeneration)return;threads=data;const started=Date.now();const watches=await api('watches');if(generation===authGeneration)renderWatches(watches,started);})]);
+    await Promise.allSettled([refresh(true), loadThreads().then(async()=>{if(generation!==authGeneration)return;const started=Date.now();const watches=await api('watches');if(generation===authGeneration)renderWatches(watches,started);})]);
   } catch(e) { if(generation===authGeneration){$('login-error').textContent=e.message; connectedUI(false);} }
   finally { if(generation===authGeneration)busy(button,false,'连接'); }
 }
@@ -280,21 +297,29 @@ function invalidateCheck() {
 }
 async function openChooser(id='') {
   if(starting) { notice('开启请求仍在处理，请先等待结果并查看监控记录。',true); return; }
-  const generation=++pickerGeneration;
+  const generation=++pickerGeneration, auth=authGeneration;
   pickerView(false);
   $('manual-selection').open=false;
   showAllThreads=false;
   $('thread-id').value=id; invalidateCheck(); updateSelection(); $('search').value=''; $('thread-error').textContent='';
-  $('thread-options').replaceChildren(node('p','meta','正在读取全部本地对话…'));
-  $('thread-count').textContent='正在读取完整列表（包含后续分页）';
+  const hasList=threadsLoadedAt>0;
+  if(hasList) {
+    renderThreads();
+    if(Date.now()-threadsLoadedAt>=15000) $('thread-count').textContent+=' · 上次列表，正在后台更新…';
+  } else {
+    $('thread-options').replaceChildren(node('p','meta','正在读取全部本地对话…'));
+    $('thread-count').textContent='正在读取完整列表（包含后续分页）';
+  }
   if(!$('task-dialog').open) $('task-dialog').showModal();
   try {
-    const rows=await api('threads');
-    if(generation!==pickerGeneration || !$('task-dialog').open) return;
-    threads=rows; renderThreads();
+    await loadThreads();
+    if(generation!==pickerGeneration || auth!==authGeneration || !$('task-dialog').open) return;
+    renderThreads();
   } catch(e) {
-    if(generation!==pickerGeneration || !$('task-dialog').open) return;
-    $('thread-error').textContent=e.message; $('thread-options').replaceChildren();
+    if(generation!==pickerGeneration || auth!==authGeneration || !$('task-dialog').open) return;
+    $('thread-error').textContent=e.message+(hasList?' 正显示上次列表；选中后仍会重新检查任务。':'');
+    if(hasList) { renderThreads(); $('thread-count').textContent+=' · 上次列表，更新失败'; }
+    else $('thread-options').replaceChildren();
   }
 }
 function pickerView(details) {
