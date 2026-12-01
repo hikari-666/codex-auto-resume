@@ -12,7 +12,8 @@ import time
 import uuid
 
 from .policy import decide, fingerprint
-from .runtime import WINDOWS_NO_WINDOW, WINDOWS_PIPE, codex_binary, platform_name, windows_package_version
+from .runtime import (WINDOWS_NO_WINDOW, WINDOWS_PIPE, codex_binary, platform_name,
+                      windows_package_version, windows_pipe_present)
 
 MAX_FRAME = 32 * 1024 * 1024
 # Bilingual so the model handles both Chinese and English conversations correctly.
@@ -80,10 +81,16 @@ def open_selected_thread(app_path, thread_id, system=None):
     The App's localConversation deep-link handler checks thread existence
     then navigates to its original route. This does not make this client an owner.
     Success here only means navigation was requested; a fresh snapshot is required.
+
+    Windows builds that no longer expose the desktop channel are skipped: the
+    deep link would raise the conversation window and still leave no live
+    connection, so the check falls straight back to read-only history.
     """
     system = system or platform_name()
     check_version(app_path, system)
     target = str(uuid.UUID(thread_id))
+    if system == 'windows' and not windows_pipe_present():
+        return False
     command = (['cmd.exe', '/d', '/s', '/c', 'start', '', 'codex://threads/' + target]
                if system == 'windows' else
                ['/usr/bin/open', '-g', '-a', str(app_path), 'codex://threads/' + target])
@@ -91,6 +98,7 @@ def open_selected_thread(app_path, thread_id, system=None):
                    check=True, timeout=5, stdin=subprocess.DEVNULL,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    creationflags=WINDOWS_NO_WINDOW if system == 'windows' else 0)
+    return True
 
 
 class WindowsPipe:
@@ -181,6 +189,8 @@ class Desktop:
     def __enter__(self):
         self.app_info = check_version(self.app_path, self.system)
         if self.system == 'windows':
+            if self.transport_factory is None and not windows_pipe_present():
+                raise ConnectionUnavailable('新版 Codex App 没有提供旧桌面通道；只能使用只读历史')
             self.sock = (self.transport_factory or WindowsPipe)(WINDOWS_PIPE, self.timeout)
             try:
                 result = self.request('initialize', {'clientType': 'codex-auto-resume'}, 0)

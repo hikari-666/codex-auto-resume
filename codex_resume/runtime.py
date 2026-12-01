@@ -17,6 +17,26 @@ APP_HOST_IMAGES = frozenset({'chatgpt.exe'})
 PYTHON_IMAGES = frozenset({'python.exe', 'pythonw.exe', 'py.exe', 'pyw.exe'})
 
 
+def windows_pipe_present(endpoint=WINDOWS_PIPE):
+    """True when the App's named-pipe endpoint exists right now.
+
+    Opening with no access rights only probes for existence and never talks to
+    the App. Newer desktop builds drop the endpoint entirely, so callers use
+    this to skip navigation that could not restore a live connection.
+    """
+    if platform_name() != 'windows':
+        return True
+    import _winapi
+    try:
+        handle = _winapi.CreateFile(endpoint, 0, 0, _winapi.NULL,
+                                    _winapi.OPEN_EXISTING, 0, _winapi.NULL)
+    except OSError as exc:
+        # A busy endpoint still exists; only a missing one means "no App channel".
+        return getattr(exc, 'winerror', None) == _winapi.ERROR_PIPE_BUSY
+    _winapi.CloseHandle(handle)
+    return True
+
+
 def platform_name():
     return 'windows' if sys.platform == 'win32' else 'macos' if sys.platform == 'darwin' else sys.platform
 

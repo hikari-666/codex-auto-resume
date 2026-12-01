@@ -10,8 +10,9 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
-from codex_resume.app import (AppError, AppUpdatedBeforeDispatch, Desktop, MAX_FRAME, ThreadUnavailable,
-                              WindowsPipe, check_version, open_selected_thread)
+from codex_resume.app import (AppError, AppUpdatedBeforeDispatch, ConnectionUnavailable, Desktop,
+                              MAX_FRAME, ThreadUnavailable, WindowsPipe, check_version,
+                              open_selected_thread)
 from codex_resume.__main__ import watch_process_spec
 from codex_resume.controller import Controller
 from codex_resume.policy import decide, fingerprint, quota_status, latest_turn
@@ -475,6 +476,30 @@ class TaskDiscoveryTests(unittest.TestCase):
         for page in [{'data':[]}, {'data':[], 'nextCursor':'repeated'}]:
             server = Mock(); server.query.return_value = page
             with self.assertRaises(RuntimeError): list_conversations(server)
+
+    @patch('codex_resume.app.windows_pipe_present', return_value=False)
+    @patch('codex_resume.app.subprocess.run')
+    @patch('codex_resume.app.check_version')
+    def test_windows_navigation_is_skipped_without_a_desktop_channel(self, version, run, present):
+        """No deep link means no conversation window popping up on enrollment."""
+        self.assertFalse(open_selected_thread('C:/App/codex.exe', THREAD, system='windows'))
+        run.assert_not_called()
+
+    @patch('codex_resume.app.windows_pipe_present', return_value=True)
+    @patch('codex_resume.app.subprocess.run')
+    @patch('codex_resume.app.check_version')
+    def test_windows_navigation_still_works_with_a_desktop_channel(self, version, run, present):
+        self.assertTrue(open_selected_thread('C:/App/codex.exe', THREAD, system='windows'))
+        self.assertEqual(run.call_args.args[0][:6],
+                         ['cmd.exe', '/d', '/s', '/c', 'start', ''])
+        self.assertEqual(run.call_args.args[0][-1], 'codex://threads/' + THREAD)
+
+    @patch('codex_resume.app.windows_pipe_present', return_value=False)
+    @patch('codex_resume.app.check_version', return_value={'platform': 'windows'})
+    def test_desktop_fails_fast_when_the_channel_is_gone(self, version, present):
+        with self.assertRaises(ConnectionUnavailable):
+            with Desktop('/unused', system='windows'):
+                pass
 
     @patch('codex_resume.app.subprocess.run')
     @patch('codex_resume.app.check_version')
