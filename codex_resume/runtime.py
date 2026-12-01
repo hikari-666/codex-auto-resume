@@ -12,6 +12,8 @@ WINDOWS_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 CODEX_EXE = 'codex.exe'
 WINDOWS_ENGINE_DIR = Path('OpenAI', 'Codex', 'bin')
 CODEX_PACKAGE_FAMILY = 'openai.codex_2p2nqsd0c76g0'
+PACKAGE_PREFIX = 'openai.codex_'
+APP_HOST_IMAGES = frozenset({'chatgpt.exe'})
 PYTHON_IMAGES = frozenset({'python.exe', 'pythonw.exe', 'py.exe', 'pyw.exe'})
 
 
@@ -75,7 +77,9 @@ def discover_app_path(system=None):
     are never mistaken for the current engine. Without that evidence only the
     documented install directory is searched: the legacy ``bin\\codex.exe``
     file and one level of hash subdirectories, both after links and junctions
-    are resolved.
+    are resolved. Newer Store builds ship the engine inside the package itself
+    (``app\\resources\\codex.exe``); a path there is trusted only while an App
+    process running from that same package directory is present.
     """
     system = system or platform_name()
     if system != 'windows':
@@ -85,8 +89,9 @@ def discover_app_path(system=None):
     if _resolved(root) != root:
         raise RuntimeError(f'引擎安装目录被链接重定向：{root}\n'
                            '请移除该链接或目录联接；或用 --app 显式指定 codex.exe 路径')
+    package_roots = _app_package_roots()
     attributed, unattributed = _app_engine_paths()
-    running = _trusted_binaries(attributed, root)
+    running = _trusted_binaries(attributed, root, *package_roots)
     if len(running) > 1:
         raise RuntimeError(_ambiguous_message(
             '检测到多个正在运行的 Codex 引擎', running, '请关闭多余的 Codex App 后再试'))
@@ -98,6 +103,9 @@ def discover_app_path(system=None):
             '安装目录中找到多个 codex.exe', installed, _install_hint(unattributed, root)))
     if installed:
         return installed[0]
+    packaged = _packaged_engine(package_roots)
+    if packaged is not None:
+        return packaged
     # Nothing usable inside the install root. Keep the documented default so a
     # missing App still reports a real location, even if nothing is installed.
     if not _resolved(default).is_relative_to(root):
@@ -113,15 +121,16 @@ def _resolved(path):
     return Path(os.path.realpath(os.fspath(path)))
 
 
-def _trusted_binaries(paths, root):
+def _trusted_binaries(paths, *roots):
     """Return the checked targets themselves, without following aliases again."""
+    allowed = tuple(Path(root) for root in roots)
     candidates, seen = [], set()
     for value in paths:
         path = Path(value)
         if path.name.lower() != CODEX_EXE:
             continue
         target = _resolved(path)
-        if (target in seen or not target.is_relative_to(root)
+        if (target in seen or not any(target.is_relative_to(root) for root in allowed)
                 or target.name.lower() != CODEX_EXE or not target.is_file()):
             continue
         seen.add(target)
@@ -137,6 +146,45 @@ def _install_candidates(root):
     except OSError:
         return [legacy]
     return [legacy, *[child / CODEX_EXE for child in children]]
+
+
+def _package_root(image_path):
+    """The App's MSIX package directory, or None for a path outside one."""
+    if not image_path:
+        return None
+    parts = Path(image_path).parts
+    for index, part in enumerate(parts):
+        if part.lower().startswith(PACKAGE_PREFIX):
+            return _resolved(Path(*parts[:index + 1]))
+    return None
+
+
+def _app_package_roots():
+    """Package directories of running App processes, sorted for stable output.
+
+    Only the documented App host image is opened, and only a verified package
+    identity counts, so the package directory is trusted solely when the App is
+    actually running from it.
+    """
+    roots = set()
+    for pid, _parent, name in _windows_process_table():
+        if (name or '').lower() not in APP_HOST_IMAGES:
+            continue
+        if (_windows_package_family(pid) or '').lower() != CODEX_PACKAGE_FAMILY:
+            continue
+        root = _package_root(_windows_image_path(pid))
+        if root is not None:
+            roots.add(root)
+    return sorted(roots)
+
+
+def _packaged_engine(package_roots):
+    """The engine shipped inside the trusted package, when that is all there is."""
+    for root in package_roots:
+        target = _resolved(Path(root, 'app', 'resources', CODEX_EXE))
+        if target.name.lower() == CODEX_EXE and target.is_file():
+            return target
+    return None
 
 
 def _ambiguous_message(summary, candidates, hint):

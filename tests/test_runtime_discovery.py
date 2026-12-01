@@ -162,6 +162,30 @@ class WindowsDiscoveryTests(unittest.TestCase):
         table.engine(outside)
         self.assertEqual(self.discover(table), installed)
 
+    def test_engine_shipped_inside_the_app_package_is_used(self):
+        """Store builds since 26.1120 ship codex.exe in the package itself."""
+        package = (self.local / 'WindowsApps'
+                   / 'OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0')
+        host = package / 'app' / 'ChatGPT.exe'
+        host.parent.mkdir(parents=True)
+        host.touch()
+        engine = package / 'app' / 'resources' / 'codex.exe'
+        engine.parent.mkdir(parents=True)
+        engine.touch()
+        table = ProcessTable()
+        table.images[APP_HOST] = str(host)
+        table.engine(engine)
+        self.assertEqual(self.discover(table), engine.resolve())
+        self.assertEqual(codex_binary(self.discover(table), 'windows'), engine.resolve())
+
+    def test_packaged_engine_is_ignored_without_a_matching_app_process(self):
+        package = (self.local / 'WindowsApps'
+                   / 'OpenAI.Codex_26.1120.6357.0_x64__2p2nqsd0c76g0')
+        engine = package / 'app' / 'resources' / 'codex.exe'
+        engine.parent.mkdir(parents=True)
+        engine.touch()
+        self.assertEqual(self.discover(), self.root / 'codex.exe')
+
     def test_stale_process_path_falls_back_to_installed_binary(self):
         installed = self.binary('0a1b2c3d4e5f6a7b', 'codex.exe')
         table = ProcessTable()

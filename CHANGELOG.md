@@ -1,5 +1,11 @@
 # 版本记录
 
+## 未发布 — Windows 26.1120 把 codex.exe 移进应用包
+
+- Windows Codex App `26.1120.6357.0` 不再把 `codex.exe` 复制到 `%LOCALAPPDATA%\OpenAI\Codex\bin`，改为直接使用包内的 `app\resources\codex.exe`。旧版只搜索安装目录，控制台因此报“找不到 Windows Codex App 的 codex.exe”。
+- 发现逻辑现在额外接受正在运行的应用包目录：仅当同一目录下存在带 Codex 包身份的 `ChatGPT.exe` 时，才信任该包内的 `app\resources\codex.exe`；包外路径、没有 App 进程的包目录和链接重定向仍按原规则拒绝。
+- 新增 2 项隔离回归测试，覆盖包内引擎被采用、以及缺少 App 进程时不采用。
+
 ## 0.3.6 — 桌面更新后的重新连接与额度读取（2026-11-25）
 
 - 使用默认配置时，Windows 后台托管会在重新连接时查找当前引擎；手动指定的 `--app` 路径仍优先使用。macOS 支持读取安装包声明的引擎入口。
