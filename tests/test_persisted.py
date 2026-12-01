@@ -79,6 +79,58 @@ class ResumeTests(unittest.TestCase):
         self.assertIn(THREAD[:8], marker)
 
 
+class ControllerWiringTests(unittest.TestCase):
+    """The watcher must reach the CLI send through the degraded adapter."""
+
+    def setUp(self):
+        import tempfile
+        from codex_resume.store import Store
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.store = Store(self.temp.name)
+        self.addCleanup(self.store.close)
+        self.store.arm(THREAD, 2)
+
+    def patches(self, ready=True):
+        from contextlib import ExitStack
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch('codex_resume.persisted.ReadOnlyServer'))
+        stack.enter_context(patch('codex_resume.persisted.read_stored_thread', return_value=stored()))
+        queue = stack.enter_context(patch('codex_resume.persisted.queue_continuation'))
+        outcome = (True, None, 'ok') if ready else (False, 2000.0, '额度仍不足')
+        stack.enter_context(patch('codex_resume.controller.quota_status', return_value=outcome))
+        return queue
+
+    def controller(self):
+        from codex_resume.controller import Controller
+        return Controller(THREAD, self.store,
+                          desktop_factory=lambda: desktop(),
+                          quota_reader=lambda: {'rateLimits': {}},
+                          clock=lambda: 1000.0)
+
+    def test_ready_quota_dispatches_once_and_records_resumed(self):
+        queue = self.patches()
+        self.assertTrue(self.controller().step())
+        self.assertEqual(queue.call_count, 1)
+        self.assertEqual(self.store.get(THREAD)['status'], 'resumed')
+        self.assertEqual(self.store.count(THREAD), 1)
+
+    def test_second_step_never_sends_the_same_turn_twice(self):
+        queue = self.patches()
+        controller = self.controller()
+        controller.step()
+        controller.step()
+        self.assertEqual(queue.call_count, 1)
+
+    def test_unready_quota_never_dispatches(self):
+        queue = self.patches(ready=False)
+        controller = self.controller()
+        self.assertTrue(controller.step())
+        queue.assert_not_called()
+        self.assertEqual(self.store.get(THREAD)['status'], 'waiting_quota')
+
+
 class QueueCommandTests(unittest.TestCase):
     def test_queue_invocation_targets_the_exact_thread(self):
         done = SimpleNamespace(returncode=0, stdout='', stderr='')
