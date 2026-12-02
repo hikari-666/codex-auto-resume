@@ -67,6 +67,6 @@ python scripts/verify_release.py
 
 - 原项目和原作者：[progressrdx/codex-auto-resume](https://github.com/progressrdx/codex-auto-resume)、progressrdx。保留原有提交历史和 [MIT LICENSE](LICENSE) 中的原作者版权声明。
 - 本 fork 定制维护：hikari-666。本仓库定制部分沿用 MIT 许可。
-- `codex_resume/static/icon.svg` 与 `docs/assets/dashboard.png` 来自上游；截图采用模拟数据，属于上游界面示意，不是本机定制现状截图。
+- `codex_resume/static/icon.svg` 与 `docs/assets/dashboard.png` 来自上游；
 - `docs/assets/relay.ico` 由上游 SVG 图标转换，用于记录桌面图标定制；来源和许可保持一致。
 - 仓库不包含本机凭据、账号密码、聊天记录、真实任务 UUID、运行日志、状态数据库或个人配置。运行时随机凭据仍只留在受保护的本机环境。
