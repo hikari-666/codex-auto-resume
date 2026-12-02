@@ -137,9 +137,18 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(headers['Cache-Control'], 'no-cache')  # assets revalidate; bodies still use no-store
         self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
     def test_all_private_gets_require_authentication(self):
-        for path in ['/api/watches','/api/threads','/api/quota','/api/check?threadId='+THREAD]:
+        for path in ['/api/health','/api/watches','/api/threads','/api/quota','/api/check?threadId='+THREAD]:
             self.assertEqual(self.request('GET',path,auth=False)[0],401)
         self.assertEqual(self.backend.calls, [])
+    def test_authenticated_health_check_never_reads_the_backend(self):
+        with patch.object(self.backend, 'watches', side_effect=AssertionError('ledger read')), \
+                patch.object(self.backend, 'quota', side_effect=AssertionError('quota read')):
+            status, headers, body = self.request('GET', '/api/health')
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b'{"service": "codex-auto-resume"}')
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertEqual(self.request('GET', '/api/health', headers={'X-Resume-Token': 'old'})[0], 401)
+        self.assertEqual(self.request('GET', '/api/health', headers={'Origin': 'https://other.example'})[0], 403)
     def test_bad_token_and_cross_site_requests_never_mutate(self):
         for headers, expected in [({'X-Resume-Token':'wrong'},401),
                                   ({'Origin':'https://other.example'},403),

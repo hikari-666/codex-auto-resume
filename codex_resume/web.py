@@ -397,7 +397,9 @@ class Handler(BaseHTTPRequestHandler):
                 filename, content_type = ASSETS[path.path]
                 self.send(200, (STATIC / filename).read_bytes(), content_type, cache='no-cache')
                 return
-            if path.path == '/api/watches':
+            if path.path == '/api/health':
+                value = {'service': 'codex-auto-resume'}
+            elif path.path == '/api/watches':
                 value = self.server.backend.watches()
             elif path.path == '/api/threads':
                 value = self.server.backend.threads()

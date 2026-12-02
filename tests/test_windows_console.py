@@ -1,8 +1,10 @@
 """Run the launch script with fake listeners, HTTP, browser, and task commands."""
 from pathlib import Path
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
 import uuid
 
@@ -213,6 +215,105 @@ exit $LASTEXITCODE
                 self.assertFalse(self.task.exists())
                 if mode == 'Open':
                     self.assertEqual(self.browser.read_text(), 'http://127.0.0.1:8765/#token=' + TOKEN)
+
+
+@unittest.skipUnless(os.name == 'nt', 'Windows Script Host fast open')
+class WindowsFastOpenTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        state = self.root / '.codex-auto-resume'
+        state.mkdir()
+        self.log = state / 'web-console.log'
+        self.browser = self.root / 'opened.txt'
+        self.log.write_text('连接凭据：' + TOKEN + '\r\n', encoding='utf-8-sig')
+        self.requests = []
+        self.status, self.body = 200, b'{"service": "codex-auto-resume"}'
+        fixture = self
+
+        class HealthHandler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_GET(self):
+                fixture.requests.append((self.path, self.headers.get('X-Resume-Token')))
+                self.send_response(fixture.status)
+                self.send_header('Content-Length', str(len(fixture.body)))
+                if fixture.status == 302:
+                    self.send_header('Location', '/redirected')
+                self.end_headers()
+                self.wfile.write(fixture.body)
+
+        self.server = HTTPServer(('127.0.0.1', 0), HealthHandler)
+        self.worker = threading.Thread(target=self.server.serve_forever,
+                                       kwargs={'poll_interval': 0.05}, daemon=True)
+        self.worker.start()
+        self.addCleanup(self.close_server)
+        self.base_url = 'http://127.0.0.1:' + str(self.server.server_port) + '/'
+
+    def close_server(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.worker.join()
+
+    def run_launcher(self):
+        source = (ROOT / 'examples/windows/web-open.vbs').read_text(encoding='ascii')
+        source = source.replace('http://127.0.0.1:8765/', self.base_url)
+        # Execute the real parsing and HTTP; intercept only browser/PowerShell launch.
+        source = source.replace('shell.Run', 'FixtureRun')
+        source += '\nFunction FixtureRun(command, style, wait)\n' \
+                  '    Dim output\n' \
+                  '    Set output = files.CreateTextFile("' + str(self.browser) + '", True)\n' \
+                  '    output.Write command\n' \
+                  '    output.Close\n' \
+                  '    FixtureRun = 0\n' \
+                  'End Function\n'
+        script = self.root / 'web-open.vbs'
+        script.write_text(source, encoding='ascii')
+        host = Path(os.environ['SystemRoot']) / 'System32/cscript.exe'
+        result = subprocess.run([str(host), '//Nologo', str(script)],
+                                env=dict(os.environ, USERPROFILE=str(self.root)),
+                                capture_output=True, encoding='utf-8', errors='replace',
+                                timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return self.browser.read_text()
+
+    def test_valid_service_opens_directly_with_current_credential(self):
+        self.log.write_text('连接凭据：stale_token\r\n连接凭据：' + TOKEN + '\r\n', encoding='utf-8-sig')
+        before = self.log.read_bytes()
+        self.assertEqual(self.run_launcher(), self.base_url + '#token=' + TOKEN)
+        self.assertEqual(self.requests, [('/api/health', TOKEN)])
+        self.assertEqual(self.log.read_bytes(), before)
+
+    def test_rejected_credential_uses_existing_powershell_fallback(self):
+        self.status = 401
+        command = self.run_launcher()
+        self.assertIn('web-control.ps1" -Open', command)
+        self.assertNotIn(TOKEN, command)
+        self.assertEqual(self.requests, [('/api/health', TOKEN)])
+
+    def test_unexpected_success_body_cannot_open_the_browser(self):
+        for body in (b'{}', b'<html>unrelated application</html>'):
+            with self.subTest(body=body):
+                self.body = body
+                self.assertIn('web-control.ps1" -Open', self.run_launcher())
+
+    def test_redirect_is_not_followed_and_uses_fallback(self):
+        self.status = 302
+        self.assertIn('web-control.ps1" -Open', self.run_launcher())
+        self.assertEqual(self.requests, [('/api/health', TOKEN)])
+
+    def test_missing_log_or_credential_uses_fallback_without_http(self):
+        self.log.unlink()
+        self.assertIn('web-control.ps1" -Open', self.run_launcher())
+        self.log.write_text('unrelated log', encoding='utf-8-sig')
+        self.assertIn('web-control.ps1" -Open', self.run_launcher())
+        self.assertEqual(self.requests, [])
+
+    def test_stopped_service_uses_existing_startup_flow(self):
+        self.close_server()
+        self.assertIn('web-control.ps1" -Open', self.run_launcher())
 
 
 if __name__ == '__main__':
