@@ -210,6 +210,9 @@ def inspect_task(home, app_path, thread_id, list_timeout=55, server=None):
     with _reader(server, app_path, home) as reader:
         result = stored_assessment(read_stored_thread(reader, thread_id), thread_id)
     if navigation_skipped:
+        if app_tools_available(home, app_path):
+            return dict(result, connection='waiting', reason=result['reason'] +
+                        '；App 通道可用，发送前仍需加载并核验所选聊天的实时状态')
         # A saved running turn cannot repair a missing desktop transport,
         # but enrollment still lets the watcher wait for quota resets.
         return dict(result, connection='unavailable',

@@ -216,6 +216,20 @@ class AppToolsGuardTests(unittest.TestCase):
         self.desk.load_selected(THREAD, lambda: True)
         self.desk._tool.assert_not_called()
 
+    @patch('codex_resume.tasks.app_tools_available', return_value=True)
+    @patch('codex_resume.tasks.live_assessment', return_value=None)
+    @patch('codex_resume.tasks.open_selected_thread', return_value=False)
+    @patch('codex_resume.tasks.ReadOnlyServer')
+    def test_unloaded_chat_does_not_report_a_missing_app_channel(self, server, _open, _live, _available):
+        from codex_resume.tasks import inspect_task
+        saved = {'id': THREAD, 'ephemeral': False, 'turns': [{'id': TURN, 'status': 'inProgress'}]}
+        server.return_value.__enter__.return_value.query.side_effect = [
+            {'data': [], 'nextCursor': None}, {'thread': saved}, {'thread': saved}]
+        result = inspect_task(self.home, Path('/app'), THREAD)
+        self.assertTrue(result['canMonitor'])
+        self.assertEqual(result['connection'], 'waiting')
+        self.assertNotIn('通道不可用', result['reason'])
+
 
 if __name__ == '__main__':
     unittest.main()
