@@ -15,7 +15,7 @@ import struct
 import time
 import uuid
 
-from .app import AppError, AppUpdatedBeforeDispatch, ConnectionUnavailable, CONTINUATION, ThreadUnavailable, WindowsPipe, check_version
+from .app import AppError, AppUpdatedBeforeDispatch, ConnectionUnavailable, ThreadUnavailable, WindowsPipe, check_version, continuation_message
 from .policy import Decision, quota_failure
 from .rpc import ReadOnlyServer
 from .runtime import (CODEX_PACKAGE_FAMILY, _package_root, _windows_image_path,
@@ -290,8 +290,9 @@ class AppToolsDesktop:
         before = current['turn']['id']
         if dispatch_guard is not None and not dispatch_guard():
             raise AppError('托管已停止或次数预算改变；取消本次续跑')
+        message = continuation_message()
         result = self._tool('send_message_to_thread', thread_id,
-                            {'threadId': thread_id, 'prompt': CONTINUATION}, call_id=message_id)
+                            {'threadId': thread_id, 'prompt': message}, call_id=message_id)
         if result.get('threadId') != thread_id:
             raise AppError('App 发送结果与所选聊天不符；不会自动重发')
         deadline = time.monotonic() + 15
@@ -303,7 +304,7 @@ class AppToolsDesktop:
                     if (isinstance(item, dict) and item.get('type') == 'functionCallOutput'
                             and item.get('name') == 'send_message_to_thread'
                             and isinstance(output, dict) and output.get('truncated') is False
-                            and CONTINUATION in (output.get('text') or '')):
+                            and message in (output.get('text') or '')):
                         return turn['id']
             time.sleep(0.5)
         raise AppError('App 已接受请求，但未核实新轮次；不会自动重发')

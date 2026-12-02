@@ -31,6 +31,7 @@ const taskStates = {running:'任务执行中', quota_limited:'因额度暂停', 
   idle:'本轮已结束', empty:'空对话', interrupted:'已手动停止', other_failure:'其他错误',
   unsupported:'暂不支持', unknown:'状态未知', connecting:'等待连接', archived:'已归档'};
 const states = {
+  waiting_resume: ['额度已恢复 · 稍后续跑', 'warning'],
   starting: ['启动中', 'muted'], watching: ['托管中 · 正在执行', ''], waiting_quota: ['托管中 · 等待额度', 'warning'],
   waiting_connection: ['托管中 · 等待连接', 'warning'], needs_attention: ['需要你处理', 'warning'],
   resumed: ['已发送续跑', ''], stopped: ['已停止', 'muted'], paused: ['手动停止', 'muted'],

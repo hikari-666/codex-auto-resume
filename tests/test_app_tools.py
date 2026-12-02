@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from codex_resume.app import AppError, AppUpdatedBeforeDispatch, CONTINUATION, ThreadUnavailable
+from codex_resume.app import AppError, AppUpdatedBeforeDispatch, CONTINUATIONS, ThreadUnavailable
 from codex_resume.app_tools import AppToolsDesktop
 from codex_resume.controller import Controller
 from codex_resume.store import Store
@@ -142,6 +142,9 @@ class AppToolsGuardTests(unittest.TestCase):
                 controller = Controller(THREAD, store, lambda: Connected(self.desk),
                                         lambda: quota, clock=lambda: 1000)
                 self.assertTrue(controller.step())
+                self.assertEqual(store.count(THREAD), 0)
+                controller.clock = lambda: 1015
+                self.assertTrue(controller.step())
                 self.assertEqual(store.attempt(THREAD, TURN)['resumed_turn'], NEXT)
                 self.assertEqual(store.count(THREAD), 1)
                 self.assertTrue(controller.step())
@@ -150,22 +153,27 @@ class AppToolsGuardTests(unittest.TestCase):
                 store.close()
 
     @patch('codex_resume.app_tools.check_version', return_value={'version': 'test'})
-    def test_dispatch_claim_is_checked_and_receipt_matches_exact_prompt(self, _version):
+    @patch('codex_resume.app_tools.continuation_message', return_value=CONTINUATIONS[0])
+    def test_dispatch_claim_is_checked_and_receipt_matches_exact_prompt(self, _message, _version):
         self.desk.owner_pid = 10
         self.desk.app_info = {'version': 'test'}
         self.desk._verify_owner = Mock(return_value=10)
         self.desk.snapshot = Mock(return_value=state())
         self.desk._tool = Mock(return_value={'threadId': THREAD})
-        self.desk._read_thread = Mock(return_value=(
-            {'id': THREAD}, {'id': NEXT, 'items': [{
-                'type': 'functionCallOutput', 'name': 'send_message_to_thread',
-                'output': {'text': '<input>' + CONTINUATION + '</input>', 'truncated': False}}]}))
-        result = self.desk.resume(THREAD, self.desk.fingerprint(state()), 'claim-1',
-                                  dispatch_guard=lambda: True)
-        self.assertEqual(result, NEXT)
-        self.desk._tool.assert_called_once_with('send_message_to_thread', THREAD,
-                                                {'threadId': THREAD, 'prompt': CONTINUATION},
-                                                call_id='claim-1')
+        for message in CONTINUATIONS:
+            _message.return_value = message
+            self.desk._read_thread = Mock(return_value=(
+                {'id': THREAD}, {'id': NEXT, 'items': [{
+                    'type': 'functionCallOutput', 'name': 'send_message_to_thread',
+                    'output': {'text': '<input>' + message + '</input>', 'truncated': False}}]}))
+            self.desk._tool.reset_mock()
+            result = self.desk.resume(THREAD, self.desk.fingerprint(state()), 'claim-1',
+                                      dispatch_guard=lambda: True)
+            self.assertEqual(result, NEXT)
+            self.desk._tool.assert_called_once_with('send_message_to_thread', THREAD,
+                                                    {'threadId': THREAD, 'prompt': message},
+                                                    call_id='claim-1')
+        self.assertEqual(_message.call_count, 2)
         self.desk._tool.reset_mock()
         with self.assertRaises(AppError):
             self.desk.resume(THREAD, 'wrong fingerprint', 'claim-2')
@@ -174,6 +182,16 @@ class AppToolsGuardTests(unittest.TestCase):
             self.desk.resume(THREAD, self.desk.fingerprint(state()), 'claim-3',
                              dispatch_guard=lambda: False)
         self.desk._tool.assert_not_called()
+        self.assertEqual(_message.call_count, 2)
+
+    def test_random_prompt_pool_contains_only_the_two_requested_messages(self):
+        from codex_resume.app import continuation_message
+        expected = ('继续，并且不要重复已完成步骤',
+                    'come on!please!And do not repeat completed steps')
+        self.assertEqual(CONTINUATIONS, expected)
+        with patch('codex_resume.app.random.choice', side_effect=expected) as choose:
+            self.assertEqual((continuation_message(), continuation_message()), expected)
+        self.assertTrue(all(call.args == (expected,) for call in choose.call_args_list))
 
     @patch('codex_resume.app_tools.check_version', side_effect=AppError('updated'))
     def test_installation_change_before_send_releases_to_recheck(self, _version):

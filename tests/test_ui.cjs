@@ -373,6 +373,12 @@ function prepareStart(h) {
   h.choose(A);h.run(`checked={threadId:'${A}',canMonitor:true,taskState:'running',decision:'wait'}`);
   h.el('max-resumes').value='1';h.el('confirm-start').checked=true;
 }
+test('recovered quota waiting period is visible without issuing a request',()=>{
+  const h=harness();
+  h.run(`connected=true;renderWatches([{thread_id:'${A}',enabled:1,status:'waiting_resume'}])`);
+  assert.match(h.el('watch-list').textContent,/额度已恢复.*稍后续跑/);
+  assert.equal(h.pending.length,0);
+});
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 test('POST success requires matching task and recognized start status',{timeout:2000},async()=>{
   for(const result of [{threadId:B,status:'watching'},{threadId:A,status:'invented'},{}]) {

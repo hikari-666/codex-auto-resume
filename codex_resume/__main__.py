@@ -206,7 +206,7 @@ def serve_watch(args, store):
             output({'time': time.time(), 'status': status[0], 'reason': status[1]})
             previous = status
         # Small cancellable sleeps; after a wake from sleep step() rechecks.
-        for _ in range(30):
+        for _ in range(controller.poll_interval()):
             if not store.get(args.thread)['enabled']:
                 return
             time.sleep(1)

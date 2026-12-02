@@ -298,8 +298,8 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(quota_status(quota(), 1000)[0])
 
     def test_ordinary_usage_requires_backend_confirmation_when_reported(self):
-        for value, expected in ((True, (True, 1000)), (False, (False, 1060)),
-                                (None, (False, 1060)), (1, (False, None))):
+        for value, expected in ((True, (True, 1000)), (False, (False, 1015)),
+                                (None, (False, 1015)), (1, (False, None))):
             with self.subTest(value=value):
                 response = dict(quota(), ordinaryUsageAllowed=value)
                 self.assertEqual(quota_status(response, 1000)[:2], expected)
@@ -307,7 +307,12 @@ class PolicyTests(unittest.TestCase):
 
     def test_weekly_limit_overrides_short_reset(self):
         ready, when, _ = quota_status(quota(100, 100), 1000)
-        self.assertFalse(ready); self.assertEqual(when, 8015)
+        self.assertFalse(ready); self.assertEqual(when, 8005)
+
+    def test_near_reset_recheck_leaves_time_for_the_send_delay(self):
+        ready, when, _ = quota_status(quota(100, reset=1005), 1000)
+        self.assertFalse(ready)
+        self.assertEqual(when, 1015)
 
     def test_expired_quota_must_refresh(self):
         ready, when, _ = quota_status(quota(reset=900), 1000)
@@ -606,6 +611,8 @@ class FakeDesktop:
 
 class ControllerTests(unittest.TestCase):
     def setUp(self):
+        delay = patch('codex_resume.controller.RESUME_DELAY', 0)
+        delay.start(); self.addCleanup(delay.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.store = Store(self.temp.name)
         self.store.arm(THREAD, 3)
@@ -618,6 +625,50 @@ class ControllerTests(unittest.TestCase):
         self.controller = Controller(THREAD, self.store, lambda: self.desktop, read, clock=lambda: 1000)
     def tearDown(self):
         self.store.close(); self.temp.cleanup()
+
+    def test_ready_quota_waits_15_seconds_then_rechecks_and_sends_once(self):
+        now = [1000]
+        self.controller.clock = lambda: now[0]
+        with patch('codex_resume.controller.RESUME_DELAY', 15):
+            self.assertTrue(self.controller.step())
+            self.assertEqual(self.store.get(THREAD)['status'], 'waiting_resume')
+            self.assertEqual(self.store.count(THREAD), 0)
+            self.assertEqual(self.controller.poll_interval(), 15)
+            now[0] = 1014
+            self.assertTrue(self.controller.step())
+            self.assertFalse(self.desktop.calls)
+            now[0] = 1015
+            self.assertEqual(self.controller.poll_interval(), 1)
+            self.assertTrue(self.controller.step())
+            self.assertEqual(self.reads, 3)
+            self.assertEqual(len(self.desktop.calls), 1)
+            self.assertTrue(self.controller.step())
+            self.assertEqual(len(self.desktop.calls), 1)
+
+    def test_cancel_during_resume_delay_spends_no_budget(self):
+        with patch('codex_resume.controller.RESUME_DELAY', 15):
+            self.assertTrue(self.controller.step())
+            self.store.stop(THREAD)
+            self.controller.clock = lambda: 1015
+            self.assertFalse(self.controller.step())
+        self.assertFalse(self.desktop.calls)
+        self.assertEqual(self.store.count(THREAD), 0)
+
+    def test_quota_lost_during_delay_requires_a_new_delay_after_recovery(self):
+        with patch('codex_resume.controller.RESUME_DELAY', 15):
+            self.assertTrue(self.controller.step())
+            self.controller.clock = lambda: 1015
+            self.quota = quota(100, reset=1020)
+            self.assertTrue(self.controller.step())
+            self.assertIsNone(self.controller.resume_after)
+            self.controller.clock = lambda: 1030
+            self.quota = quota(reset=2000)
+            self.assertTrue(self.controller.step())
+            self.assertFalse(self.desktop.calls)
+            self.assertEqual(self.controller.resume_after, 1045)
+            self.controller.clock = lambda: 1045
+            self.assertTrue(self.controller.step())
+            self.assertEqual(len(self.desktop.calls), 1)
 
     def test_update_before_dispatch_rechecks_quota_without_spending_budget(self):
         self.store.arm(THREAD, 1)

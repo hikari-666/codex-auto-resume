@@ -220,9 +220,9 @@ def quota_status(response, now, limit_id=None, stale_count=0):
                 )
             return False, now + 60, '额度数据已过期，稍后重新读取'
     if exhausted:
-        return False, max(now + 60, max(exhausted) + 15), '额度仍不足，等待实际重置后再检查'
+        return False, max(now + 15, max(exhausted) + 5), '额度仍不足，等待实际重置后再检查'
     if reached:
-        return False, now + 60, '服务仍标记额度耗尽，稍后再检查'
+        return False, now + 15, '服务仍标记额度耗尽，稍后再检查'
     if ordinary_usage is not True and 'ordinaryUsageAllowed' in response:
-        return False, now + 60, '服务尚未确认普通用量恢复，稍后重新读取额度'
+        return False, now + 15, '服务尚未确认普通用量恢复，稍后重新读取额度'
     return True, now, '所选额度桶的所有窗口均有余额'

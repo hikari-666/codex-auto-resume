@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import random
 import select
 import socket
 import stat
@@ -17,14 +18,14 @@ from .runtime import (WINDOWS_NO_WINDOW, WINDOWS_PIPE, codex_binary, platform_na
 
 MAX_FRAME = 32 * 1024 * 1024
 # Bilingual so the model handles both Chinese and English conversations correctly.
-CONTINUATION = (
-    '额度恢复后，请继续本会话原有的未完成工作。先核对当前进度与工作区，'
-    '不要重复已完成步骤，不扩大范围，不绕过审批。若工作已经完成或需要用户决定，请明确说明并停止。\n\n'
-    'Your usage limit has reset. Please continue the original unfinished work in this session. '
-    'First review the current progress and workspace, do not repeat completed steps, '
-    'do not expand scope, and do not bypass approvals. '
-    'If the work is already done or requires a user decision, state that clearly and stop.'
+CONTINUATIONS = (
+    '继续，并且不要重复已完成步骤',
+    'come on!please!And do not repeat completed steps',
 )
+
+
+def continuation_message():
+    return random.choice(CONTINUATIONS)
 
 
 class AppError(RuntimeError):
@@ -373,7 +374,7 @@ class Desktop:
         if generation != self.state_generation:
             raise AppError('发送前已收到新的任务状态；取消本次续跑')
         request = {'threadId': thread_id, 'clientUserMessageId': message_id,
-                   'input': [{'type': 'text', 'text': CONTINUATION, 'text_elements': []}]}
+                   'input': [{'type': 'text', 'text': continuation_message(), 'text_elements': []}]}
         if dispatch_guard is not None and not dispatch_guard():
             raise AppError('托管已停止或发送授权已改变；取消本次续跑')
         reply = self.request('thread-follower-start-turn',

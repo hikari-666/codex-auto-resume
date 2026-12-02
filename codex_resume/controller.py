@@ -1,9 +1,12 @@
 """A single explicit watch, never a blanket scan-and-resume of all tasks."""
 import time
 import socket
+import math
 
 from .app import AppUpdatedBeforeDispatch, ConnectionUnavailable
 from .policy import decide, fingerprint, quota_status
+
+RESUME_DELAY = 15
 
 
 class Controller:
@@ -13,6 +16,7 @@ class Controller:
         self.desktop_factory, self.quota_reader = desktop_factory, quota_reader
         self.limit_id, self.clock = limit_id, clock
         self.next_quota_check = 0
+        self.resume_after = None
         self.waiting_baseline = None
         self.failures = 0
         self.open_thread = open_thread
@@ -37,6 +41,7 @@ class Controller:
                     status = 'needs_attention' if decision.task_state == 'needs_attention' else 'stopped'
                     return self.end(status, decision.reason)
                 if decision.action == 'wait':
+                    self.resume_after = None
                     self.failures = 0
                     self.store.update(self.thread_id, 'watching' if decision.task_state == 'running' else 'waiting_connection', decision.reason, only_enabled=True)
                     return True
@@ -60,6 +65,7 @@ class Controller:
                                                          stale_count=self._stale_count)
                 self.failures = 0
                 if not ready:
+                    self.resume_after = None
                     if next_check is None:
                         return self.end('blocked', reason)
                     # Track consecutive stale results to detect persistent clock skew.
@@ -69,6 +75,12 @@ class Controller:
                         self._stale_count = 0
                     self.next_quota_check = next_check
                     self.store.update(self.thread_id, 'waiting_quota', reason, only_enabled=True)
+                    return True
+                if self.resume_after is None:
+                    self.resume_after = self.clock() + RESUME_DELAY
+                if self.clock() < self.resume_after:
+                    self.store.update(self.thread_id, 'waiting_resume',
+                                      '额度已恢复，等待 15 秒后重新核验并续跑', only_enabled=True)
                     return True
                 # Persist intent BEFORE any network write. Includes a cancellation/budget check.
                 message_id = self.store.claim(self.thread_id, decision.turn_id, baseline)
@@ -92,9 +104,11 @@ class Controller:
                     return self.end('uncertain', '续跑没有得到可验证的确认；请在 App 检查，不会重发')
                 self.waiting_baseline = None
                 self.next_quota_check = 0
+                self.resume_after = None
                 self.store.update(self.thread_id, 'resumed', 'App 已确认启动下一轮；继续观察结果', only_enabled=True)
                 return True
         except (ConnectionUnavailable, ConnectionError, FileNotFoundError, TimeoutError, socket.timeout) as exc:
+            self.resume_after = None
             # Keep the explicit enrollment through temporary disconnections and
             # sleeps. Never use persisted history to authorize a send.
             # A selected task may lose its owner because the App was closed, not
@@ -114,11 +128,20 @@ class Controller:
             self.store.update(self.thread_id, status, reason, only_enabled=True)
             return True
         except Exception:
+            self.resume_after = None
             self.failures += 1
             if self.failures >= 3:
                 return self.end('blocked', '连续三次无法安全读取 App 或额度；请检查 App、登录、网络与版本')
             self.store.update(self.thread_id, 'retrying', '暂时无法读取状态；不续跑，稍后重查', only_enabled=True)
             return True
+
+    def poll_interval(self):
+        if self.resume_after is not None:
+            return min(30, max(1, math.ceil(self.resume_after - self.clock())))
+        deadline = self.next_quota_check
+        if deadline > self.clock():
+            return min(30, max(1, math.ceil(deadline - self.clock())))
+        return 30
 
     def end(self, status, reason):
         self.store.update(self.thread_id, status, reason, True, only_enabled=True)

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from codex_resume.app import AppError, CONTINUATION, Desktop, check_version
+from codex_resume.app import AppError, CONTINUATIONS, Desktop, check_version
 from codex_resume.controller import Controller
 from codex_resume.policy import decide, fingerprint
 from codex_resume.store import Store
@@ -81,6 +81,10 @@ class ScriptedPipe:
 
 
 class CurrentWindowsTests(unittest.TestCase):
+    def setUp(self):
+        message = patch('codex_resume.app.continuation_message', return_value=CONTINUATIONS[0])
+        message.start(); self.addCleanup(message.stop)
+
     def version(self, root, app=APP, cli=CLI):
         binary = Path(root) / 'codex.exe'
         binary.touch()
@@ -182,13 +186,14 @@ class CurrentWindowsTests(unittest.TestCase):
             self.assertEqual(sent['targetClientId'], 'owner')
             self.assertEqual(sent['params'], {'conversationId': THREAD, 'turnStart': {'request': {
                 'threadId': THREAD, 'clientUserMessageId': 'unique-message',
-                'input': [{'type': 'text', 'text': CONTINUATION, 'text_elements': []}]}}})
+                'input': [{'type': 'text', 'text': CONTINUATIONS[0], 'text_elements': []}]}}})
 
     @patch('codex_resume.app.check_version', return_value=INFO)
     def test_simulated_reset_waits_for_real_query_and_sends_only_once(self, version):
         now = [1000]
         replies = iter([
             {'rateLimits': {'primary': {'usedPercent': 100, 'resetsAt': 1100, 'windowDurationMins': 300}}},
+            {'rateLimits': {'primary': {'usedPercent': 0, 'resetsAt': 2000, 'windowDurationMins': 300}}},
             {'rateLimits': {'primary': {'usedPercent': 0, 'resetsAt': 2000, 'windowDurationMins': 300}}},
         ])
         pipes = []
@@ -212,6 +217,10 @@ class CurrentWindowsTests(unittest.TestCase):
                 self.assertTrue(controller.step())
                 self.assertEqual(sends(), [])
                 now[0] = 1116
+                self.assertTrue(controller.step())
+                self.assertEqual(sends(), [])
+                self.assertEqual(store.count(THREAD), 0)
+                now[0] = 1131
                 self.assertTrue(controller.step())
                 self.assertEqual(len(sends()), 1)
                 self.assertTrue(controller.step())
