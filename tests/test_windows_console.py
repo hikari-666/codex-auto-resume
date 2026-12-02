@@ -28,10 +28,13 @@ class WindowsConsoleTests(unittest.TestCase):
         self.popup = self.root / 'popup.txt'
         self.task = self.root / 'task.txt'
         self.started = self.root / 'started.txt'
+        self.listener_reads = self.root / 'listener-count.txt'
         self.prefix = 'Codex-Auto-Resume-Test-' + uuid.uuid4().hex + '-'
         source = (ROOT / 'examples/windows/web-control.ps1').read_text(encoding='utf-8-sig')
         # Isolate mutex names and replace only the native launcher with a fake script.
         source = source.replace('Codex-Auto-Resume-Web-', self.prefix).replace("'resume.cmd'", "'resume-fixture.ps1'")
+        source = source.replace('[Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()',
+                                '(Get-FixtureListeners)')
         self.script = examples / 'web-control.ps1'
         self.script.write_text(source, encoding='utf-8-sig')
         (self.repo / 'resume-fixture.ps1').write_text(
@@ -43,8 +46,9 @@ class WindowsConsoleTests(unittest.TestCase):
         wrapper.write_text(r'''
 $ErrorActionPreference='Stop'
 $env:USERPROFILE=$PSScriptRoot
-function Get-NetTCPConnection {
-    if (LISTENER -or $script:fixtureStarted) { [pscustomobject]@{LocalAddress='127.0.0.1'} }
+function Get-FixtureListeners {
+    [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'listener-count.txt'),'.')
+    if (LISTENER -or $script:fixtureStarted) { [pscustomobject]@{Address=[Net.IPAddress]::Loopback;Port=8765} }
 }
 function Invoke-WebRequest {
     if (AUTHENTICATED) { return [pscustomobject]@{StatusCode=200;Content='RESPONSE'} }
@@ -132,6 +136,7 @@ exit $LASTEXITCODE
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.browser.read_text(), 'http://127.0.0.1:8765/#token=' + TOKEN)
         self.assertFalse(self.task.exists())
+        self.assertEqual(self.listener_reads.read_text(), '.')
 
     def test_open_waits_for_a_new_service_and_uses_its_credential(self):
         result = self.run_script('Open', listener=False)

@@ -22,7 +22,7 @@
 | 最近对话列表 | 默认按更新时间显示最近 10 个；可展开全部；搜索覆盖完整列表，并保留归档筛选 | `codex_resume/static/app.js`、`index.html` |
 | 列表与实时检查提速 | 展示列表使用官方索引接口；新版 App 的单任务检查独立读取实时状态，避免等待列表连接 | `codex_resume/tasks.py`、`web.py` |
 | 登录后启动控制台 | 现用 Windows 登录任务以无控制台脚本启动 Web 服务；不会自动选择聊天 | [Windows 脚本参考](examples/windows/README.md) |
-| 桌面入口和自动连接 | 无窗口打开浏览器，读取并验证本次服务的本机凭据，再自动连接页面 | `examples/windows/web-control.ps1`、`web-open.vbs` |
+| 桌面入口和自动连接 | 快速检测本机服务，读取并验证本次凭据，再无窗口打开浏览器连接页面 | `examples/windows/web-control.ps1`、`web-open.vbs` |
 | 统一桌面图标 | 桌面入口沿用上游控制台图标样式 | [ICO 素材](docs/assets/relay.ico) |
 
 Windows 示例来自现用脚本，只脱敏和调整了路径；用于对照，没有安装或修改计划任务的脚本。私有的任务配置、快捷方式文件和运行数据没有入库。详见 [脚本说明与运行边界](examples/windows/README.md)。

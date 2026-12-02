@@ -11,8 +11,8 @@ $log = Join-Path $stateDir 'web-console.log'
 $url = 'http://127.0.0.1:8765/'
 
 function Test-ConsoleListener {
-    return !!(Get-NetTCPConnection -State Listen -LocalPort 8765 -ErrorAction SilentlyContinue |
-        Where-Object { $_.LocalAddress -in @('127.0.0.1', '0.0.0.0', '::1', '::') })
+    return !!([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
+        Where-Object { $_.Port -eq 8765 -and $_.Address.ToString() -in @('127.0.0.1', '0.0.0.0', '::1', '::') })
 }
 
 function Get-ConsoleUrl {
@@ -70,7 +70,7 @@ try {
     $lastError = '本机服务尚未开始监听 127.0.0.1:8765。'
     $browserUrl = $null
     do {
-        if (Test-ConsoleListener) {
+        if (-not $starting -or (Test-ConsoleListener)) {
             try { $browserUrl = Get-ConsoleUrl; break } catch {
                 if (-not $starting) { throw }
                 $lastError = $_.Exception.Message
