@@ -227,7 +227,7 @@ class WindowsFastOpenTests(unittest.TestCase):
         state.mkdir()
         self.log = state / 'web-console.log'
         self.browser = self.root / 'opened.txt'
-        self.log.write_text('连接凭据：' + TOKEN + '\r\n', encoding='utf-8-sig')
+        self.log.write_text('连接凭据：' + TOKEN + '\r\nResume-Token: ' + TOKEN + '\r\n', encoding='utf-8-sig')
         self.requests = []
         self.status, self.body = 200, b'{"service": "codex-auto-resume"}'
         fixture = self
@@ -280,11 +280,17 @@ class WindowsFastOpenTests(unittest.TestCase):
         return self.browser.read_text()
 
     def test_valid_service_opens_directly_with_current_credential(self):
-        self.log.write_text('连接凭据：stale_token\r\n连接凭据：' + TOKEN + '\r\n', encoding='utf-8-sig')
+        self.log.write_text('Resume-Token: stale_token\r\nResume-Token: ' + TOKEN + '\r\n', encoding='utf-8-sig')
         before = self.log.read_bytes()
         self.assertEqual(self.run_launcher(), self.base_url + '#token=' + TOKEN)
         self.assertEqual(self.requests, [('/api/health', TOKEN)])
         self.assertEqual(self.log.read_bytes(), before)
+
+    def test_active_log_writer_does_not_force_powershell_fallback(self):
+        with self.log.open('a', encoding='utf-8') as writer:
+            writer.flush()
+            self.assertEqual(self.run_launcher(), self.base_url + '#token=' + TOKEN)
+        self.assertEqual(self.requests, [('/api/health', TOKEN)])
 
     def test_rejected_credential_uses_existing_powershell_fallback(self):
         self.status = 401

@@ -12,23 +12,16 @@ WScript.Quit shell.Run(command, 0, True)
 
 Function OpenExistingConsole(shell, logPath, baseUrl)
     On Error Resume Next
-    Dim stream, text, pattern, matches, token, request
+    Dim input, text, pattern, matches, token, request
     OpenExistingConsole = False
     Err.Clear
-    Set stream = CreateObject("ADODB.Stream")
-    stream.Type = 2
-    stream.Charset = "utf-8"
-    stream.Open
-    stream.LoadFromFile logPath
-    If Err.Number <> 0 Then
-        stream.Close
-        Exit Function
-    End If
-    text = stream.ReadText
-    stream.Close
+    ' FSO can share the active log with its writer; ADODB.LoadFromFile cannot.
+    Set input = files.OpenTextFile(logPath, 1)
+    If Err.Number <> 0 Then Exit Function
+    text = input.ReadAll
+    input.Close
     Set pattern = New RegExp
-    ' Keep VBS source ASCII; the credential marker in the UTF-8 log is Chinese.
-    pattern.Pattern = "^" & ChrW(&H8FDE) & ChrW(&H63A5) & ChrW(&H51ED) & ChrW(&H636E) & ChrW(&HFF1A) & "([A-Za-z0-9_-]+)\r?$"
+    pattern.Pattern = "^Resume-Token: ([A-Za-z0-9_-]+)\r?$"
     pattern.Multiline = True
     pattern.Global = True
     Set matches = pattern.Execute(text)

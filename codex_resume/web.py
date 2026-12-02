@@ -458,6 +458,7 @@ def serve(args):
     with CompanionServer(('127.0.0.1', args.port), backend) as server:
         print(f'控制台地址：{server.origin}/', flush=True)
         print(f'连接凭据：{server.token}', flush=True)
+        print(f'Resume-Token: {server.token}', flush=True)
         print('仅向你自己的设备提供凭据。服务重启后凭据失效；网页关闭不会停止监控。', flush=True)
         try:
             server.serve_forever()

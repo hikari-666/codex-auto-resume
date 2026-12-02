@@ -415,13 +415,15 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(run.call_count,1)
     def test_serve_always_binds_loopback(self):
         args=SimpleNamespace(port=0,home=Path('/tmp/home'),app=Path('/tmp/app'),state_dir=Path('/tmp/state'))
-        with patch('codex_resume.web.CompanionServer') as companion:
+        with patch('codex_resume.web.CompanionServer') as companion, patch('builtins.print') as output:
             server=companion.return_value.__enter__.return_value
             server.origin='http://127.0.0.1:1234'
             server.token='test-token'
             server.serve_forever.side_effect=KeyboardInterrupt
             serve(args)
         self.assertEqual(companion.call_args.args[0],('127.0.0.1',0))
+        output.assert_any_call('连接凭据：test-token', flush=True)
+        output.assert_any_call('Resume-Token: test-token', flush=True)
 
 
 class LazyEngineTests(unittest.TestCase):
