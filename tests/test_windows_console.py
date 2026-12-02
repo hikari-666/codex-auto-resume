@@ -5,6 +5,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import uuid
 
@@ -43,7 +44,7 @@ class WindowsConsoleTests(unittest.TestCase):
             "[IO.File]::WriteAllText('" + str(self.started) + "','started'); "
             "Write-Output '连接凭据：" + TOKEN + "'; $global:LASTEXITCODE=0\n", encoding='utf-8-sig')
 
-    def run_script(self, mode, listener=True, authenticated=True, response='[]'):
+    def run_script(self, mode, listener=True, authenticated=True, response='[]', task_failure=False):
         wrapper = self.root / 'wrapper.ps1'
         wrapper.write_text(r'''
 $ErrorActionPreference='Stop'
@@ -57,13 +58,30 @@ function Invoke-WebRequest {
     throw 'rejected fixture_connection_token'
 }
 function Start-ScheduledTask {
-    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'task.txt'),'started')
-    [IO.File]::WriteAllText((Join-Path $PSScriptRoot '.codex-auto-resume/web-console.log'),'连接凭据：fixture_connection_token')
-    $script:fixtureStarted=$true
+    throw 'ScheduledTasks module must not be loaded'
 }
 function Start-Process { param($FilePath) [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'browser.txt'),$FilePath) }
 function New-Object {
     param($ComObject)
+    if ($ComObject -eq 'Schedule.Service') {
+        $scheduler=[pscustomobject]@{}
+        $scheduler | Add-Member -MemberType ScriptMethod -Name Connect -Value {}
+        $scheduler | Add-Member -MemberType ScriptMethod -Name GetFolder -Value {
+            param($Path) if ($Path -ne '\') { throw 'Unexpected task folder' }; return $this
+        }
+        $scheduler | Add-Member -MemberType ScriptMethod -Name GetTask -Value {
+            param($Name) if ($Name -ne 'Codex-Auto-Resume-Web') { throw 'Unexpected task name' }; return $this
+        }
+        $scheduler | Add-Member -MemberType ScriptMethod -Name Run -Value {
+            param($Parameters)
+            if (TASK_FAILURE) { throw 'fixture scheduler failure' }
+            if ($null -ne $Parameters) { throw 'Unexpected task arguments' }
+            [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'task.txt'),'started')
+            [IO.File]::WriteAllText((Join-Path $PSScriptRoot '.codex-auto-resume/web-console.log'),'连接凭据：fixture_connection_token')
+            $script:fixtureStarted=$true
+        }
+        return $scheduler
+    }
     if ($ComObject -ne 'WScript.Shell') { throw 'Unexpected COM object' }
     $result=[pscustomobject]@{}
     $result | Add-Member -MemberType ScriptMethod -Name Popup -Value {
@@ -76,6 +94,7 @@ exit $LASTEXITCODE
 '''.replace('LISTENER', '$true' if listener else '$false')
               .replace('AUTHENTICATED', '$true' if authenticated else '$false')
               .replace('RESPONSE', response.replace("'", "''"))
+              .replace('TASK_FAILURE', '$true' if task_failure else '$false')
               .replace('-MODE', '-' + mode), encoding='utf-8-sig')
         return subprocess.run([str(SHELL), '-NoLogo', '-NoProfile', '-NonInteractive',
                                '-ExecutionPolicy', 'RemoteSigned', '-File', str(wrapper)],
@@ -145,6 +164,16 @@ exit $LASTEXITCODE
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.task.exists())
         self.assertEqual(self.browser.read_text(), 'http://127.0.0.1:8765/#token=' + TOKEN)
+
+    def test_task_start_failure_reports_error_without_opening_or_overwriting_log(self):
+        self.log.write_text('original inactive log\n', encoding='utf-8-sig')
+        before = self.log.read_bytes()
+        result = self.run_script('Open', listener=False, task_failure=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('fixture scheduler failure', self.popup.read_text(encoding='utf-8-sig'))
+        self.assertEqual(self.log.read_bytes(), before)
+        self.assertFalse(self.browser.exists())
+        self.assertFalse(self.task.exists())
 
     def test_open_missing_credential_fails_early_with_specific_reason(self):
         result = self.run_script('Open')
@@ -230,6 +259,7 @@ class WindowsFastOpenTests(unittest.TestCase):
         self.log.write_text('连接凭据：' + TOKEN + '\r\nResume-Token: ' + TOKEN + '\r\n', encoding='utf-8-sig')
         self.requests = []
         self.status, self.body = 200, b'{"service": "codex-auto-resume"}'
+        self.response_delay = 0
         fixture = self
 
         class HealthHandler(BaseHTTPRequestHandler):
@@ -238,12 +268,16 @@ class WindowsFastOpenTests(unittest.TestCase):
 
             def do_GET(self):
                 fixture.requests.append((self.path, self.headers.get('X-Resume-Token')))
-                self.send_response(fixture.status)
-                self.send_header('Content-Length', str(len(fixture.body)))
-                if fixture.status == 302:
-                    self.send_header('Location', '/redirected')
-                self.end_headers()
-                self.wfile.write(fixture.body)
+                time.sleep(fixture.response_delay)
+                try:
+                    self.send_response(fixture.status)
+                    self.send_header('Content-Length', str(len(fixture.body)))
+                    if fixture.status == 302:
+                        self.send_header('Location', '/redirected')
+                    self.end_headers()
+                    self.wfile.write(fixture.body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # The timed-out probe has already been aborted.
 
         self.server = HTTPServer(('127.0.0.1', 0), HealthHandler)
         self.worker = threading.Thread(target=self.server.serve_forever,
@@ -319,7 +353,15 @@ class WindowsFastOpenTests(unittest.TestCase):
 
     def test_stopped_service_uses_existing_startup_flow(self):
         self.close_server()
+        started = time.monotonic()
         self.assertIn('web-control.ps1" -Open', self.run_launcher())
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_slow_probe_falls_back_instead_of_opening_from_a_late_response(self):
+        self.response_delay = 0.8
+        started = time.monotonic()
+        self.assertIn('web-control.ps1" -Open', self.run_launcher())
+        self.assertLess(time.monotonic() - started, 2)
 
 
 if __name__ == '__main__':

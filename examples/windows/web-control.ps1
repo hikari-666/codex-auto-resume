@@ -64,7 +64,12 @@ if (-not $Open) { throw 'Use -Serve or -Open.' }
 
 try {
     $starting = -not (Test-ConsoleListener)
-    if ($starting) { Start-ScheduledTask -TaskName 'Codex-Auto-Resume-Web' }
+    if ($starting) {
+        # COM starts the same registered task without loading the CIM task module.
+        $scheduler = New-Object -ComObject Schedule.Service
+        $scheduler.Connect()
+        $null = $scheduler.GetFolder('\').GetTask('Codex-Auto-Resume-Web').Run($null)
+    }
 
     $deadline = (Get-Date).AddSeconds(90)
     $lastError = '本机服务尚未开始监听 127.0.0.1:8765。'
@@ -76,7 +81,7 @@ try {
                 $lastError = $_.Exception.Message
             }
         }
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 100
     } while ((Get-Date) -lt $deadline)
     if (-not $browserUrl) { throw "90 秒内未能连接本机服务。最后错误：$lastError" }
     Start-Process -FilePath $browserUrl -ErrorAction Stop
