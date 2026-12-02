@@ -67,6 +67,8 @@ python scripts/verify_release.py
 
 - 原项目和原作者：[progressrdx/codex-auto-resume](https://github.com/progressrdx/codex-auto-resume)、progressrdx。保留原有提交历史和 [MIT LICENSE](LICENSE) 中的原作者版权声明。
 - 本 fork 定制维护：hikari-666。本仓库定制部分沿用 MIT 许可。
+- 定制贡献包括：新版 Windows App 原聊天桥接、额度恢复后的 15 秒等待与随机续跑文案、每次开启独立计数的续跑预算（默认 1 次）、列表与实时检查提速，以及 Windows 后台运行和桌面入口优化。
 - `codex_resume/static/icon.svg` 与 `docs/assets/dashboard.png` 来自上游；
 - `docs/assets/relay.ico` 由上游 SVG 图标转换，用于记录桌面图标定制；来源和许可保持一致。
+- 第三方说明：Codex、ChatGPT 及 Codex App 内置 CLI、工具桥属于 OpenAI 产品。本 fork 是个人维护的非官方适配工具；仓库仅包含本地适配代码，不附带 Codex App、内置 CLI 或官方工具桥实现。第三方产品的许可与使用条款独立于本仓库的 MIT 许可。
 - 仓库不包含本机凭据、账号密码、聊天记录、真实任务 UUID、运行日志、状态数据库或个人配置。运行时随机凭据仍只留在受保护的本机环境。

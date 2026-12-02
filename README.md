@@ -67,6 +67,8 @@ These checks use fake App services, temporary databases, and loopback HTTP. They
 
 - Original project and author: [progressrdx/codex-auto-resume](https://github.com/progressrdx/codex-auto-resume), progressrdx. Original commit history and the copyright notice in [MIT LICENSE](LICENSE) are preserved.
 - Fork customization maintainer: hikari-666. Custom changes use the same MIT license.
+- Custom contributions include original-chat integration with the newer Windows App, a 15-second wait and randomized continuation text after quota recovery, separate resume budgets for each enrollment (one attempt by default), faster conversation lists and live checks, and Windows background execution and desktop-entry improvements.
 - `codex_resume/static/icon.svg` and `docs/assets/dashboard.png` come from upstream. 
 - `docs/assets/relay.ico` was converted from the upstream SVG for the desktop icon reference, with the same source and license.
+- Third-party notice: Codex, ChatGPT, and the CLI and tools bridge bundled with the Codex App are OpenAI products. This fork is an unofficial, personally maintained integration tool. The repository contains local integration code, not the Codex App, its bundled CLI, or the official tools-bridge implementation. Third-party product licenses and terms are separate from this repository's MIT license.
 - Local credentials, account passwords, conversations, real task UUIDs, runtime logs, state databases, and personal configuration are excluded. Runtime connection credentials remain in the protected local environment.
