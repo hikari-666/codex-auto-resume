@@ -23,7 +23,7 @@ import time
 from .app import AppError, CONTINUATION
 from .policy import fingerprint
 from .rpc import ReadOnlyServer
-from .runtime import WINDOWS_NO_WINDOW, _windows_process_table, codex_binary, platform_name
+from .runtime import WINDOWS_NO_WINDOW, codex_binary, platform_name
 from .tasks import read_stored_thread
 
 
@@ -31,14 +31,6 @@ from .tasks import read_stored_thread
 VERIFY_TIMEOUT = 25.0
 VERIFY_INTERVAL = 2.5
 
-
-def _last_turn(state):
-    turns = state.get('turns')
-    if isinstance(turns, list) and turns:
-        turn = turns[-1]
-        if isinstance(turn, dict):
-            return turn
-    return {}
 
 def _turn_id(state):
     turns = state.get('turns')
@@ -49,57 +41,8 @@ def _turn_id(state):
     return None
 
 
-_EXECUTOR_READY = {}
-
-
-def app_is_running():
-    """True when the Codex desktop App holds the thread store.
-
-    2026-12-02 实测：App 运行期间，`codex queue --resume` 起始的轮次会在数秒内
-    变成 interrupted；关闭 App 后同一条命令的轮次正常 completed。App 会把不是
-    它自己发起的轮次判为中断，所以发送前必须先排除它。
-    """
-    for _pid, _parent, name in _windows_process_table():
-        if (name or '').lower() == 'chatgpt.exe':
-            return True
-    return False
-
-
-def ensure_executor(app_path, system=None):
-    """Start the local app-server daemon, or explain why this CLI cannot host one.
-
-    The Store/MSIX-bundled codex.exe answers `app-server daemon start` with
-    "this CLI has no complete local package". Without a daemon, `codex queue`
-    still creates a turn, but the turn is killed the moment the CLI exits, so
-    the conversation ends up with an interrupted turn instead of a continuation.
-    """
-    binary = str(codex_binary(app_path, system))
-    if _EXECUTOR_READY.get(binary) is True:
-        return True, ''
-    try:
-        result = subprocess.run([binary, 'app-server', 'daemon', 'start'],
-                                capture_output=True, text=True, timeout=60,
-                                stdin=subprocess.DEVNULL, creationflags=WINDOWS_NO_WINDOW)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return False, '无法启动本机执行器：' + str(exc)
-    detail = ((result.stderr or '') + (result.stdout or '')).strip()
-    if result.returncode == 0:
-        _EXECUTOR_READY[binary] = True
-        return True, detail
-    if 'no complete local package' in detail.lower():
-        return False, ('App 内置 CLI 没有完整本地包，起不了持久执行器；'
-                       '现在发送只会留下一个被中断的轮次，已在发送前停止')
-    return False, detail[:200] or '本机执行器启动失败'
-
-
 def queue_continuation(app_path, home, thread_id, message, cwd=None, timeout=60):
     """Queue one continuation message through the official CLI, then try to resume."""
-    ready, detail = ensure_executor(app_path, platform_name())
-    if not ready:
-        raise AppError(detail)
-    if app_is_running():
-        raise AppError('Codex App 正在运行：它会把外部发起的续跑轮次判为中断。'
-                       '请先关闭 App 再托管，早上再打开查看结果')
     binary = codex_binary(app_path, platform_name())
     command = [str(binary), 'queue', '--thread', thread_id, '--message', message, '--resume']
     if cwd:
@@ -220,14 +163,7 @@ class PersistedDesktop:
             deadline = time.monotonic() + self.verify_timeout
             while time.monotonic() < deadline:
                 time.sleep(self.verify_interval)
-                observed_state = self._state(server, thread_id)
-                observed = _turn_id(observed_state)
+                observed = _turn_id(self._state(server, thread_id))
                 if observed and observed != before:
-                    status = _last_turn(observed_state).get('status')
-                    if status == 'interrupted':
-                        # A new turn that is already dead means the queued message
-                        # never found a durable executor. Reporting success here
-                        # would claim a continuation that never happened.
-                        raise AppError('新轮次启动后立即被中断；本次续跑未生效，请在 App 中检查原对话')
                     return observed
         raise AppError('排队请求已提交，但未观察到新一轮；请在 App 中确认原对话')

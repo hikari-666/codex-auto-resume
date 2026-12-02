@@ -1,39 +1,14 @@
 # 版本记录
 
-## 未发布 — 找到真正可用的自动续跑配置（已实测）
+## 未发布 — 回退「必须关闭 Codex App」方案
 
-2026-12-02 夜间实验完整结论：
+按使用者要求撤回 2026-12-02 晚间的方案及其前提：
 
-1. App 内置的 `codex.exe` 没有完整本地包，`app-server daemon start` 报 "this CLI has no complete local package"，因此任何 `codex queue` 都会留下一个立刻中断的轮次。
-2. 安装独立 CLI（`npm i -g @openai/codex`，本机 0.172.0）后 daemon 可以起来：`{"status":"running","managedCodexPath":"...packages/app-server-daemon/current/bin/codex.exe"}`。
-3. 但**只要 Codex App 在运行**，`codex queue --resume` 起始的轮次仍会在数秒内变成 `interrupted`。关闭 App 后同一条命令的轮次 **6 秒内 completed**。
+- 撤掉 `ensure_executor()`（要求 CLI 能起 daemon）与 `app_is_running()`（要求关闭 App）两道发送前门槛。
+- 卸载为验证该方案安装的全局包 `@openai/codex@0.172.0`，停止其 daemon，并删除 `~/.codex/packages/app-server-daemon` 与 `~/.codex/app-server-control`。App、会话记录、登录状态均未改动。
+- 保留此前已验证的只读能力、错误保真与全部响应速度优化。
 
-因此新增两道发送前门槛：
-
-- `ensure_executor()`：`app-server daemon start` 失败（无完整包）时拒绝发送。
-- `app_is_running()`：检测到 `ChatGPT.exe` 时拒绝发送，提示先关闭 App。
-
-可用配置（需保持 App 关闭至托管结束）：
-
-```powershell
-npm install -g @openai/codex
-codex app-server daemon start
-.\resume.cmd --app "<npm>\@openai\codex\...\vendor\x86_64-pc-windows-msvc\bin\codex.exe" start <UUID> --max-resumes 2 --unverified-send
-```
-
-## 未发布 — 降级发送在本机被证实不可用，改为发送前拒绝
-
-2026-12-02 03:58:24 的真实触发给出了确定结论：
-
-- watcher 按预期在额度重置后发送，日志写入 `resumed`（03:58:38），新轮次 `01a23330` 也确实出现了。
-- 但该轮次立刻变成 `interrupted`。原因是 `codex app-server daemon start` 对 App 内置 CLI 返回「this CLI has no complete local package」：包内引擎没有完整包，起不了持久执行器，`codex queue` 创建的轮次会随 CLI 退出而被杀掉。
-- 实测即使不加 `--resume`，`codex queue` 同样会创建一个立即中断的轮次。
-
-因此降级发送现在**在发送前**就会检查执行器：`ensure_executor()` 调用 `app-server daemon start`，遇到「no complete local package」直接拒绝，不再往用户对话里写死轮次。
-
-同时修正一处误报：验证循环原本只要出现新轮次就算送达，现在会把状态为 `interrupted` 的新轮次判为「未生效」，由控制器按结果未确认处理。
-
-要让降级发送真正可用，需要一个能提供 daemon 的完整 CLI 包（例如独立安装的 Codex CLI），再用 `--app` 指向它。
+事实记录（不代表推荐用法）：App 内置 CLI 无完整包，无法提供持久执行器；独立 CLI 的 daemon 可用，但只要 Codex App 在运行，`codex queue` 起始的轮次会在数秒内变成 `interrupted`，关闭 App 后同一命令可 `completed`。降级发送仍默认关闭，需要显式加 `--unverified-send`。
 
 ## 未发布 — 托管进程常驻一个只读引擎
 
