@@ -6,7 +6,7 @@
 
 [简体中文](README.zh-CN.md) · [Customizations](#preserved-customizations) · [Windows source references](examples/windows/README.md) · [MIT license](LICENSE)
 
-> **Compatibility as checked on 2026-12-01:** the local Windows Codex App `26.1120.6357.0` does not expose the desktop channel used here. Usage, conversation lists, and history checks remain readable; automatic continuation in the App's original conversation is unavailable. The dashboard displays this separately. When the channel is confirmed unavailable, both CLI and Web reject new monitoring instead of arming a useless watcher from a saved running turn. See the [local compatibility and optimization record](docs/local-customization-status.md).
+> **Windows compatibility checked on 2026-12-02:** Codex App `26.1120.6357.0` no longer exposes the old `codex-ipc` channel. This fork now connects to the App-owned `codex-app-tools` bridge for live checks and original-chat delivery. One explicitly authorized disposable-chat message completed in the original chat. The watcher also requires matching structured quota-failure evidence and a fresh quota read before sending. A natural quota-reset cycle with this bridge has not yet been observed. See the [local compatibility and optimization record](docs/local-customization-status.md).
 
 ## Snapshot scope
 

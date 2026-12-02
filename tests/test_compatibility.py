@@ -154,7 +154,7 @@ class ReadOnlyTransportTests(unittest.TestCase):
 class DiagnosticCommandTests(unittest.TestCase):
     def invoke(self, *args):
         stream = io.StringIO()
-        with contextlib.redirect_stdout(stream):
+        with contextlib.redirect_stdout(stream), patch('codex_resume.__main__.app_tools_available', return_value=False):
             main(list(args))
         return json.loads(stream.getvalue())
 

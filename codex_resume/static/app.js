@@ -162,10 +162,11 @@ function loadThreads() {
 }
 function renderDesktopStatus(value) {
   const status=value?.ipc;
-  $('desktop-status').className=status && status!=='connected' ? 'notice warning' : 'notice';
-  $('desktop-state').textContent=status==='connected' ? '桌面通道已连接 · 仍需逐任务检查' : status==='unavailable' ? '原对话自动续跑暂不可用' : '原对话自动续跑 · 待检查';
-  const reason=value?.ipcReason || (status==='connected' ? '桌面握手成功，仍须核验所选任务的实时状态。' : '桌面通道尚未确认可用。');
-  $('desktop-reason').textContent=value ? `${reason} 额度可读取不代表可以自动续跑；启用了降级发送的托管任务会用 codex queue 尝试续跑，但需出现新轮次才算送达；仍可查看任务列表和停止已有监控。` : '连接控制台后检查桌面通道；额度可读取不代表可以自动续跑。';
+  const live=status==='connected' || status==='app_tools';
+  $('desktop-status').className=status && !live ? 'notice warning' : 'notice';
+  $('desktop-state').textContent=status==='app_tools' ? '新版 App 通道已连接 · 仍需逐任务检查' : status==='connected' ? '桌面通道已连接 · 仍需逐任务检查' : status==='unavailable' ? '原对话自动续跑暂不可用' : '原对话自动续跑 · 待检查';
+  const reason=value?.ipcReason || (live ? '桌面握手成功，仍须核验所选任务的实时状态。' : '桌面通道尚未确认可用。');
+  $('desktop-reason').textContent=value ? `${reason} 额度可读取不代表可以自动续跑；发送前仍须核验所选任务、排队状态和额度。仍可查看任务列表和停止已有监控。` : '连接控制台后检查桌面通道；额度可读取不代表可以自动续跑。';
 }
 function renderQuota(value) {
   quota = value;
@@ -358,7 +359,7 @@ async function checkTask(event) {
     const canStart=canEnroll(result);
     $('check-result').className=`check-result${canStart?'':' blocked'}`;
     $('check-result').replaceChildren(backToList(),node('span','pill',taskStates[result.taskState]||'状态未知'),node('strong','',result.title||titleFor(id)),node('p','',result.reason||'无法确认任务状态，不能加入托管。'),node('p','meta',`${result.source==='live'?'App 实时状态':'所选对话历史'} · ${canStart?'可以加入托管':'无需或暂不能托管'}${result.connection==='unavailable'?' · 桌面通道不可用，不能保证在原对话自动续跑':''}`));
-    if(result.source==='history' && canStart) $('check-result').append(node('p','meta','实时连接尚未恢复。加入后会尝试在 App 中加载这个原对话；历史记录只用于筛选，重新核验实时状态与额度前不会发送消息。'));
+    if(result.source==='history' && canStart) $('check-result').append(node('p','meta','实时连接尚未恢复。历史记录只用于筛选；加入后会等待 App 恢复实时连接，重新核验实时状态与额度前不会发送消息。'));
     if(result.model) $('check-result').append(node('p','meta',`沿用模型：${result.model}`));
     if(result.ignoredInterruptedPickerRequests) $('check-result').append(node('p','meta',`已核实 ${result.ignoredInterruptedPickerRequests} 个旧轮次的文件夹选择请求属于已中断轮次；当前审批仍会阻止续跑。`));
     $('check-result').hidden=false; $('start-form').hidden=!canStart;

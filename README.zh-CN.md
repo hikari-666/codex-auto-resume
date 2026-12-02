@@ -6,7 +6,7 @@
 
 [English](README.md) · [定制源码](#保留的定制) · [Windows 脚本参考](examples/windows/README.md) · [MIT 许可](LICENSE)
 
-> **当前兼容状态（2026-12-01）**：本机 Windows Codex App `26.1120.6357.0` 的旧桌面通道不可用。额度、对话列表和历史检查仍可读取，当前不能向 App 原对话自动续跑。控制台会单独显示这一限制；检查确认通道不可用时，CLI 和网页均拒绝新的托管，不会仅凭历史“执行中”启动无效 watcher。详见[本机兼容与优化记录](docs/local-customization-status.md)。
+> **当前兼容状态（2026-12-02）**：本机 Windows Codex App `26.1120.6357.0` 的旧 `codex-ipc` 通道仍不可用。本 fork 现通过 App 自带的 `codex-app-tools` 桥检查实时状态，并请求在原聊天发送续跑消息。一次明确授权的测试消息已在原聊天完成；Watcher 发送前还须核对同一失败轮次的结构化额度错误及恢复后的真实额度。新版桥跨自然额度重置的完整周期尚未实测。详见[本机兼容与优化记录](docs/local-customization-status.md)。
 
 ## 记录范围
 

@@ -7,7 +7,9 @@ These helpers reuse the console's pooled engine and a short version cache.
 import time
 
 from .app import Desktop, check_version
+from .app_tools import AppToolsDesktop, available as app_tools_available
 from .policy import quota_status
+from .runtime import windows_pipe_present
 
 NOTE = '握手与额度诊断不代表所选任务通过了实时续跑检查'
 # The installation version only changes on an App update; re-reading it
@@ -46,9 +48,14 @@ def diagnose_in_process(app_path, home, backend):
         reason = '无法读取真实额度；请检查只读查询进程、目录权限、登录和网络'
     result.update(reason=reason, quotaReason=reason)
     try:
-        with Desktop(home, app_path, read_only=True):
-            pass
-        result.update(ipc='connected', ipcReason='旧版桌面接口握手成功，所选任务的实时协议尚未核验')
+        if app_tools_available(home, app_path) and not windows_pipe_present():
+            with AppToolsDesktop(home, app_path, read_only=True):
+                pass
+            result.update(ipc='app_tools', ipcReason='新版 App 工具桥可连接；所选任务仍需实时核验')
+        else:
+            with Desktop(home, app_path, read_only=True):
+                pass
+            result.update(ipc='connected', ipcReason='旧版桌面接口握手成功，所选任务的实时协议尚未核验')
     except PermissionError:
         result['ipcReason'] = '桌面套接字或管道访问被拒绝'
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):

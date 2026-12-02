@@ -8,11 +8,12 @@ import time
 import uuid
 
 from .app import AppError, Desktop, check_version, open_selected_thread
+from .app_tools import AppToolsDesktop, available as app_tools_available
 from .persisted import PersistedDesktop
 from .controller import Controller
 from .policy import quota_status
 from .rpc import ReadOnlyServer
-from .runtime import WINDOWS_NO_WINDOW, codex_binary, default_app_path, discover_app_path, platform_name, process_exists
+from .runtime import WINDOWS_NO_WINDOW, codex_binary, default_app_path, discover_app_path, platform_name, process_exists, windows_pipe_present
 from .store import Store
 from .tasks import inspect_task, list_conversations, read_stored_thread, stored_assessment
 
@@ -182,6 +183,8 @@ def serve_watch(args, store):
             if shared_desktop is None:
                 shared_desktop = PersistedDesktop(args.home, app_path, persistent=True)
             return shared_desktop
+        if app_tools_available(args.home, app_path) and not windows_pipe_present():
+            return AppToolsDesktop(args.home, app_path)
         return Desktop(args.home, app_path)
 
     def read_quota():
@@ -190,6 +193,11 @@ def serve_watch(args, store):
             return reader.query('account/rateLimits/read')
 
     def load_original(tid):
+        if platform_name() == 'windows' and not windows_pipe_present():
+            if app_tools_available(args.home, app_path):
+                with AppToolsDesktop(args.home, app_path) as desktop:
+                    return desktop.load_selected(tid, lambda: bool(store.get(tid)['enabled']))
+            return None  # No legacy navigation; persisted turns may lag behind the live App.
         # Revalidate eligibility before navigation as well as before dispatch.
         with ReadOnlyServer(codex_binary(app_path), args.home) as reader:
             if any(r['id'] == tid for r in list_conversations(reader, (True,))):
@@ -243,9 +251,14 @@ def diagnose(home, app_path, version):
         reason = '无法读取真实额度；请检查只读查询进程、目录权限、登录和网络'
     result.update(reason=reason, quotaReason=reason)
     try:
-        with Desktop(home, app_path, read_only=True):
-            pass
-        result.update(ipc='connected', ipcReason='旧版桌面接口握手成功，所选任务的实时协议尚未核验')
+        if app_tools_available(home, app_path) and not windows_pipe_present():
+            with AppToolsDesktop(home, app_path, read_only=True):
+                pass
+            result.update(ipc='app_tools', ipcReason='新版 App 工具桥可连接；所选任务仍需实时核验')
+        else:
+            with Desktop(home, app_path, read_only=True):
+                pass
+            result.update(ipc='connected', ipcReason='旧版桌面接口握手成功，所选任务的实时协议尚未核验')
     except PermissionError:
         result['ipcReason'] = '桌面套接字或管道访问被拒绝'
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):

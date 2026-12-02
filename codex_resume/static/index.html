@@ -66,7 +66,7 @@
     </div><div id="task-details" hidden>
     <div id="selected-task" class="selected-task" role="status" hidden><span class="pill">当前选中</span><strong id="selected-title"></strong></div>
     <div id="check-result" class="check-result" role="status" hidden></div>
-    <form id="start-form" hidden><div class="form-columns"><div><label for="max-resumes">累计续跑上限</label><input id="max-resumes" type="number" min="1" max="100" value="3" required><p class="field-help">包含历史尝试，重新开启不清零。</p></div><details><summary>高级设置</summary><div><label for="limit-id">额度桶 ID（可选）</label><input id="limit-id" type="text" placeholder="默认单一 codex 桶" maxlength="100"><p class="field-help">多个额度桶时需明确填写。</p></div></details></div><label class="confirmation"><input id="confirm-start" type="checkbox" required><span>只托管这个长任务，允许工具在需要时打开它的原对话。我会关闭其他排队消息与续跑自动化；停止托管不会撤回已发消息。</span></label><button class="button primary full" type="submit" id="start-button">加入托管</button></form>
+    <form id="start-form" hidden><div class="form-columns"><div><label for="max-resumes">累计续跑上限</label><input id="max-resumes" type="number" min="1" max="100" value="3" required><p class="field-help">包含历史尝试，重新开启不清零。</p></div><details><summary>高级设置</summary><div><label for="limit-id">额度桶 ID（可选）</label><input id="limit-id" type="text" placeholder="默认单一 codex 桶" maxlength="100"><p class="field-help">多个额度桶时需明确填写。</p></div></details></div><label class="confirmation"><input id="confirm-start" type="checkbox" required><span>只托管这个长任务，允许工具在需要时加载它的原对话；额度恢复且实时核验通过后发送续跑消息。我会关闭其他排队消息与续跑自动化；停止托管不会撤回已发消息。</span></label><button class="button primary full" type="submit" id="start-button">加入托管</button></form>
     </div><p id="action-error" class="error" role="alert"></p>
   </div>
 </dialog>

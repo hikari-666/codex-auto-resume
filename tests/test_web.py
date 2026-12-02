@@ -10,9 +10,10 @@ from pathlib import Path
 import threading
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from codex_resume.web import APIError, Backend, CompanionServer, Handler, serve
+from codex_resume.api_probe import diagnose_in_process
 
 THREAD = '11111111-1111-4111-8111-111111111111'
 
@@ -29,6 +30,22 @@ class FakeBackend:
     def mutate(self, action, data):
         self.calls.append((action, data))
         return {'ok': True}
+
+
+class NativeDiagnosticTests(unittest.TestCase):
+    @patch('codex_resume.api_probe.AppToolsDesktop')
+    @patch('codex_resume.api_probe.windows_pipe_present', return_value=False)
+    @patch('codex_resume.api_probe.app_tools_available', return_value=True)
+    @patch('codex_resume.api_probe.cached_version', return_value={'version': 'test'})
+    def test_console_recognizes_native_bridge_without_certifying_a_task(self, _version, _available, _old, native):
+        backend = MagicMock()
+        backend._read_only.return_value.__enter__.return_value.query.return_value = {
+            'rateLimits': {'limitId': 'codex', 'primary': {
+                'usedPercent': 0, 'resetsAt': 3000, 'windowDurationMins': 300}}}
+        result = diagnose_in_process(Path('/app'), Path('/home'), backend)
+        self.assertEqual((result['ipc'], result['quotaRead']), ('app_tools', 'ok'))
+        self.assertFalse(result['autoResumeAllowed'])
+        native.assert_called_once_with(Path('/home'), Path('/app'), read_only=True)
 
 
 class HTTPTests(unittest.TestCase):

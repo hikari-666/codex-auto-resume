@@ -30,7 +30,9 @@ class Controller:
         try:
             with self.desktop_factory() as desktop:
                 state = desktop.snapshot(self.thread_id)
-                decision = decide(state)
+                policy = getattr(desktop, 'decide', decide)
+                state_fingerprint = getattr(desktop, 'fingerprint', fingerprint)
+                decision = policy(state)
                 if decision.action == 'stop':
                     status = 'needs_attention' if decision.task_state == 'needs_attention' else 'stopped'
                     return self.end(status, decision.reason)
@@ -38,7 +40,7 @@ class Controller:
                     self.failures = 0
                     self.store.update(self.thread_id, 'watching' if decision.task_state == 'running' else 'waiting_connection', decision.reason, only_enabled=True)
                     return True
-                baseline = fingerprint(state)
+                baseline = state_fingerprint(state)
                 previous = self.store.attempt(self.thread_id, decision.turn_id)
                 if previous:
                     if previous['state'] == 'sent' and self.clock() - previous['created'] < 120:

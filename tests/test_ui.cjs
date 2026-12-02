@@ -168,6 +168,11 @@ test('desktop handshake is shown as requiring an individual check rather than pe
   assert.match(h.el('desktop-state').textContent,/仍需逐任务检查/);
   assert.equal(h.el('desktop-status').className,'notice');
   assert.equal(h.el('version').textContent,'App 26.test · build 42');
+  h.run(`renderQuota({app:{version:'26.new'},ipc:'app_tools',ipcReason:'新版桥可连接',checkedAt:1000})`);
+  assert.match(h.el('desktop-state').textContent,/新版 App 通道已连接/);
+  assert.equal(h.el('desktop-status').className,'notice');
+  assert.match(h.el('desktop-reason').textContent,/新版桥可连接/);
+  assert.doesNotMatch(h.el('desktop-reason').textContent,/codex queue/);
   h.run(`renderQuota({app:{version:'26.old'},reason:'older response',checkedAt:1000})`);
   assert.equal(h.el('version').textContent,'App 26.old');
   assert.match(h.el('desktop-state').textContent,/待检查/);

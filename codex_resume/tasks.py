@@ -5,9 +5,10 @@ import time
 import uuid
 
 from .app import ConnectionUnavailable, Desktop, open_selected_thread
+from .app_tools import AppToolsDesktop, available as app_tools_available
 from .policy import decide, interrupted_context_picker, quota_failure
 from .rpc import QueryError, ReadOnlyServer
-from .runtime import codex_binary
+from .runtime import codex_binary, windows_pipe_present
 
 SOURCES = ['cli', 'vscode', 'exec', 'appServer', 'subAgent', 'subAgentReview',
            'subAgentCompact', 'subAgentThreadSpawn', 'subAgentOther', 'unknown']
@@ -133,13 +134,16 @@ def stored_assessment(thread, thread_id):
 
 
 def live_assessment(home, app_path, thread_id, timeout=None):
+    desktop_type = (AppToolsDesktop if app_tools_available(home, app_path)
+                    and not windows_pipe_present() else Desktop)
+    options = {'read_only': True} if desktop_type is AppToolsDesktop else {}
     if timeout is None:
-        desktop = Desktop(home, app_path)
+        desktop = desktop_type(home, app_path, **options)
     else:
-        desktop = Desktop(home, app_path, timeout=timeout)
+        desktop = desktop_type(home, app_path, timeout=timeout, **options)
     with desktop as client:
         state = client.snapshot(thread_id)
-    decision = decide(state)
+        decision = client.decide(state) if isinstance(client, AppToolsDesktop) else decide(state)
     if decision.task_state == 'connecting':
         return None
     return {'threadId': thread_id, 'title': state.get('title'),
@@ -147,7 +151,8 @@ def live_assessment(home, app_path, thread_id, timeout=None):
             'taskState': decision.task_state,
             'canMonitor': decision.task_state in ('running', 'quota_limited'),
             'source': 'live', 'connection': 'connected', 'checkedAt': time.time(),
-            'runtime': state.get('threadRuntimeStatus'), 'model': state.get('latestModel'),
+            'runtime': state.get('threadRuntimeStatus') or state.get('runtime'),
+            'model': state.get('latestModel'),
             'ignoredInterruptedPickerRequests': sum(interrupted_context_picker(state, r)
                 for r in state.get('requests', [])) if isinstance(state.get('requests'), list) else 0}
 

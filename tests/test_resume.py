@@ -90,6 +90,24 @@ class SourceLaunchTests(unittest.TestCase):
         self.assertEqual(desktop.call_args_list, [unittest.mock.call(args.home, old),
                                                  unittest.mock.call(args.home, new)])
 
+    def test_missing_legacy_pipe_does_not_stop_watch_from_stale_history(self):
+        from codex_resume.__main__ import serve_watch
+        args = self.args()
+        args.lock_fd = None
+        store = unittest.mock.Mock()
+        store.get.return_value = {'status': 'waiting_connection', 'reason': 'reconnecting'}
+        with patch('codex_resume.__main__.platform_name', return_value='windows'), \
+             patch('codex_resume.__main__.windows_pipe_present', return_value=False), \
+             patch('codex_resume.__main__.ReadOnlyServer') as reader, \
+             patch('codex_resume.__main__.Controller') as controller, \
+             patch('codex_resume.__main__.output'):
+            def step():
+                self.assertIsNone(controller.call_args.kwargs['open_thread'](THREAD))
+                return False
+            controller.return_value.step.side_effect = step
+            serve_watch(args, store)
+        reader.assert_not_called()
+
     def test_windows_watcher_does_not_receive_posix_descriptor(self):
         args = self.args()
         command, _, _ = watch_process_spec(args, None)
