@@ -6,7 +6,7 @@
 
 [简体中文](README.zh-CN.md) · [Customizations](#preserved-customizations) · [Windows source references](examples/windows/README.md) · [MIT license](LICENSE)
 
-> **Windows compatibility checked on 2026-12-02:** Codex App `26.1120.6357.0` no longer exposes the old `codex-ipc` channel. This fork now connects to the App-owned `codex-app-tools` bridge for live checks and original-chat delivery. One explicitly authorized disposable-chat message completed in the original chat. The watcher also requires matching structured quota-failure evidence and a fresh quota read before sending. A natural quota-reset cycle with this bridge has not yet been observed. See the [local compatibility and optimization record](docs/local-customization-status.md).
+> **Windows compatibility checked on 2026-12-02:** Codex App `26.1120.6357.0` no longer exposes the old `codex-ipc` channel. This fork now connects to the App-owned `codex-app-tools` bridge for live checks and original-chat delivery. The user has confirmed automatic delivery in an actual quota-recovery scenario; the supplied screenshot shows `继续，并且不要重复已完成步骤` in the original chat. This verifies message delivery, without establishing downstream task completion or exact delivery timing. The watcher still requires matching structured quota-failure evidence and a fresh quota read before sending. See the [local compatibility and optimization record](docs/local-customization-status.md).
 
 ## Snapshot scope
 
