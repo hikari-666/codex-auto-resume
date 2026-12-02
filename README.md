@@ -67,6 +67,6 @@ These checks use fake App services, temporary databases, and loopback HTTP. They
 
 - Original project and author: [progressrdx/codex-auto-resume](https://github.com/progressrdx/codex-auto-resume), progressrdx. Original commit history and the copyright notice in [MIT LICENSE](LICENSE) are preserved.
 - Fork customization maintainer: hikari-666. Custom changes use the same MIT license.
-- `codex_resume/static/icon.svg` and `docs/assets/dashboard.png` come from upstream. The screenshot contains synthetic data and illustrates the upstream UI, not the current local customization.
+- `codex_resume/static/icon.svg` and `docs/assets/dashboard.png` come from upstream. 
 - `docs/assets/relay.ico` was converted from the upstream SVG for the desktop icon reference, with the same source and license.
 - Local credentials, account passwords, conversations, real task UUIDs, runtime logs, state databases, and personal configuration are excluded. Runtime connection credentials remain in the protected local environment.
