@@ -379,6 +379,15 @@ test('recovered quota waiting period is visible without issuing a request',()=>{
   assert.match(h.el('watch-list').textContent,/额度已恢复.*稍后续跑/);
   assert.equal(h.pending.length,0);
 });
+test('a new enrollment resets the default budget to one and shows its own counter',async()=>{
+  const h=harness();h.el('max-resumes').value='7';
+  const request=h.run('openChooser()');
+  assert.equal(h.el('max-resumes').value,'1');
+  h.pending[0].reply([]);await request;
+  h.run(`renderWatches([{thread_id:'${A}',enabled:1,status:'watching',attempts:0,max_resumes:1}])`);
+  assert.match(h.el('watch-list').textContent,/本次尝试 0 \/ 1/);
+  assert.doesNotMatch(h.el('watch-list').textContent,/累计尝试/);
+});
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 test('POST success requires matching task and recognized start status',{timeout:2000},async()=>{
   for(const result of [{threadId:B,status:'watching'},{threadId:A,status:'invented'},{}]) {

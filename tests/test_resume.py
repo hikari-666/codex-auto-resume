@@ -1144,7 +1144,7 @@ class StartupTests(unittest.TestCase):
                     main(['--state-dir', directory, 'start', THREAD, '--max-resumes', '7'])
                 ledger = Store(directory)
                 try:
-                    self.assertEqual(ledger.get(THREAD)['max_resumes'], 3)
+                    self.assertEqual(ledger.get(THREAD)['max_resumes'], 1)
                 finally:
                     ledger.close()
                 raise OSError('synthetic spawn failure')

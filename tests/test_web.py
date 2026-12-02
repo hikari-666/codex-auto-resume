@@ -353,7 +353,7 @@ class BackendTests(unittest.TestCase):
     def test_start_calls_guarded_cli_and_does_not_expose_arbitrary_prompt(self):
         with patch.object(self.backend,'command',return_value={'status':'starting'}) as command:
             self.backend.mutate('start',{'threadId':THREAD,'confirmed':True,'limitId':'codex'})
-            command.assert_called_once_with('start',THREAD,'--max-resumes','3','--limit-id','codex')
+            command.assert_called_once_with('start',THREAD,'--max-resumes','1','--limit-id','codex')
     def test_concurrent_start_refused_and_stop_runs_after_pending_start(self):
         self.backend.mutation_lock.acquire()
         entered = threading.Event()

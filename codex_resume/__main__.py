@@ -52,7 +52,7 @@ def parser():
     for name in ('start', '_watch'):
         item = sub.add_parser(name, help='后台监控一个选定任务' if name == 'start' else '内部后台命令，请使用 start 启动')
         item.add_argument('thread', type=identifier)
-        item.add_argument('--max-resumes', type=positive, default=3, help='该任务累计尝试次数上限（默认 3）')
+        item.add_argument('--max-resumes', type=positive, default=1, help='本次开启的尝试次数上限（默认 1）；重新开启清零')
         item.add_argument('--limit-id', default=None, help='多个额度桶时显式选择；单 codex 桶自动识别')
         if name == '_watch':
             item.add_argument('--lock-fd', type=int, default=None, help=argparse.SUPPRESS)
@@ -304,8 +304,6 @@ def main(argv=None):
                 raise RuntimeError(assessment['reason'])
             if store.uncertain(args.thread):
                 raise RuntimeError('此任务有不确定的发送记录；先人工检查，不能自动重新接管')
-            if store.count(args.thread) >= args.max_resumes:
-                raise RuntimeError('累计尝试次数已达到上限；检查记录后再决定是否提高 --max-resumes')
             store.lock(args.thread)
             current = store.get(args.thread)
             if current and current['enabled']:

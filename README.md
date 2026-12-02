@@ -32,7 +32,7 @@ Windows examples preserve the existing local scripts with sanitized paths. They 
 - The Web dashboard and CLI retain the same guarded entry point. Python runtime logic uses the standard library.
 - Each monitored task requires explicit selection of its exact UUID and a state check. Continuation waits for actual usage windows to reset and stays in the original conversation.
 - After quota recovery is confirmed, wait 15 seconds and revalidate before choosing one of the two short continuation prompts. Healthy online operation targets delivery within one minute of recovery; disconnects or failed checks defer sending.
-- Cumulative budgets, cancellation, process locks, and persistent deduplication remain. Uncertain delivery stops automation without resending.
+- Each enrollment gets a fresh budget of one resume by default; historical attempts do not consume it. Cancellation, process locks, and historical deduplication remain. Uncertain delivery stops automation without resending.
 - Task and permission checks remain. Approval requests, user input, normal completion, other errors, and missing required state do not trigger automatic continuation.
 - The Web server remains bound to `127.0.0.1` with a fresh random credential per run. No account switching, paid/reset workarounds, automatic approvals, or enrollment of every unfinished conversation was added.
 - macOS source is preserved; local Windows checks do not establish macOS compatibility. The upstream [desktop](docs/latest-compatibility-check.md) and [Windows](docs/windows-compatibility.md) compatibility notes remain historical records, not current guarantees.

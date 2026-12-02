@@ -265,9 +265,9 @@ class Backend:
                 return self.command('stop', target)
         if action != 'start':
             raise APIError('不支持的操作。', 404)
-        maximum = data.get('maxResumes', 3)
+        maximum = data.get('maxResumes', 1)
         if type(maximum) is not int or not 1 <= maximum <= 100:
-            raise APIError('累计续跑上限应为 1 到 100 的整数。')
+            raise APIError('本次续跑上限应为 1 到 100 的整数。')
         if data.get('confirmed') is not True:
             raise APIError('请先确认只监控所选任务，并了解停止操作的边界。')
         limit = data.get('limitId')

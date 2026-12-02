@@ -32,16 +32,31 @@ class Store:
         CREATE TABLE IF NOT EXISTS watches (
           thread_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL,
           max_resumes INTEGER NOT NULL, status TEXT NOT NULL,
-          reason TEXT NOT NULL, pid INTEGER, updated REAL NOT NULL
+          reason TEXT NOT NULL, pid INTEGER, updated REAL NOT NULL,
+          enrollment_id TEXT
         );
         CREATE TABLE IF NOT EXISTS attempts (
           thread_id TEXT NOT NULL, failed_turn TEXT NOT NULL,
           message_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
           state TEXT NOT NULL, resumed_turn TEXT, created REAL NOT NULL,
+          enrollment_id TEXT,
           PRIMARY KEY(thread_id, failed_turn)
         );
         ''')
+        self._migrate_enrollments()
         self.lock_file = None
+
+    def _migrate_enrollments(self):
+        tables = ('watches', 'attempts')
+        if all('enrollment_id' in {r[1] for r in self.db.execute(f'PRAGMA table_info({table})')}
+               for table in tables):
+            return
+        # Serialize first-open migration; legacy rows share their original NULL scope.
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            for table in tables:
+                if 'enrollment_id' not in {r[1] for r in self.db.execute(f'PRAGMA table_info({table})')}:
+                    self.db.execute(f'ALTER TABLE {table} ADD COLUMN enrollment_id TEXT')
 
     def close(self):
         self.release_lock()
@@ -86,10 +101,13 @@ class Store:
 
     def arm(self, thread_id, maximum):
         with self.db:
-            self.db.execute('''INSERT INTO watches VALUES (?,1,?,'starting','等待启动',NULL,?)
+            self.db.execute('''INSERT INTO watches
+                (thread_id,enabled,max_resumes,status,reason,pid,updated,enrollment_id)
+                VALUES (?,1,?,'starting','等待启动',NULL,?,?)
                 ON CONFLICT(thread_id) DO UPDATE SET enabled=1,max_resumes=excluded.max_resumes,
-                status='starting',reason='等待启动',pid=NULL,updated=excluded.updated''',
-                (thread_id, maximum, time.time()))
+                status='starting',reason='等待启动',pid=NULL,updated=excluded.updated,
+                enrollment_id=excluded.enrollment_id''',
+                (thread_id, maximum, time.time(), str(uuid.uuid4())))
 
     def get(self, thread_id):
         row = self.db.execute('SELECT * FROM watches WHERE thread_id=?', (thread_id,)).fetchone()
@@ -114,7 +132,10 @@ class Store:
         return dict(row) if row else None
 
     def count(self, thread_id):
-        return self.db.execute('SELECT count(*) FROM attempts WHERE thread_id=?', (thread_id,)).fetchone()[0]
+        """Count only this enrollment; historical rows still prevent duplicate sends."""
+        return self.db.execute('''SELECT count(*) FROM attempts WHERE thread_id=?
+            AND enrollment_id IS (SELECT enrollment_id FROM watches WHERE thread_id=?)''',
+            (thread_id, thread_id)).fetchone()[0]
 
     def uncertain(self, thread_id):
         return self.db.execute("SELECT 1 FROM attempts WHERE thread_id=? AND state='dispatching' LIMIT 1", (thread_id,)).fetchone() is not None
@@ -127,8 +148,10 @@ class Store:
                 self.db.rollback()
                 return None
             message = str(uuid.uuid4())
-            self.db.execute('INSERT INTO attempts VALUES (?,?,?,?,\'dispatching\',NULL,?)',
-                            (thread_id, turn_id, message, baseline, time.time()))
+            self.db.execute('''INSERT INTO attempts
+                (thread_id,failed_turn,message_id,fingerprint,state,resumed_turn,created,enrollment_id)
+                VALUES (?,?,?,?,'dispatching',NULL,?,?)''',
+                (thread_id, turn_id, message, baseline, time.time(), watch['enrollment_id']))
             self.db.commit()
             return message
         except Exception:
@@ -161,6 +184,8 @@ class Store:
         row = self.db.execute('''SELECT 1 FROM watches w JOIN attempts a
             ON a.thread_id=w.thread_id WHERE w.thread_id=? AND w.enabled=1
             AND a.failed_turn=? AND a.message_id=? AND a.state='dispatching'
-            AND (SELECT count(*) FROM attempts WHERE thread_id=w.thread_id)<=w.max_resumes''',
+            AND a.enrollment_id IS w.enrollment_id
+            AND (SELECT count(*) FROM attempts WHERE thread_id=w.thread_id
+                 AND enrollment_id IS w.enrollment_id)<=w.max_resumes''',
             (thread_id, turn_id, message_id)).fetchone()
         return row is not None

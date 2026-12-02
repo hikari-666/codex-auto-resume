@@ -56,7 +56,7 @@ class Controller:
                     return self.end('changed', '等待期间任务或执行设置改变；请重新选择是否接管')
                 self.waiting_baseline = baseline
                 if self.store.count(self.thread_id) >= watch['max_resumes']:
-                    return self.end('budget', '已达到该任务累计自动续跑次数上限')
+                    return self.end('budget', '已达到本次开启的自动续跑次数上限')
                 if self.clock() < self.next_quota_check:
                     self.store.update(self.thread_id, 'waiting_quota', '等待额度重置；期间仍检查任务是否被停止', only_enabled=True)
                     return True

@@ -216,7 +216,7 @@ function renderWatches(rows,readStarted=Date.now()) {
   const cards = rows.map(row => {
     const card=node('article','watch-card'), main=node('div'), side=node('div','watch-side');
     main.append(node('h3','',titleFor(row.thread_id)),node('p','',row.reason));
-    const meta=node('div','watch-meta'); meta.append(node('span','',`累计尝试 ${row.attempts} / ${row.max_resumes}`),node('span','',`状态写入 ${timeLabel(row.updated)}`));
+    const meta=node('div','watch-meta'); meta.append(node('span','',`本次尝试 ${row.attempts} / ${row.max_resumes}`),node('span','',`状态写入 ${timeLabel(row.updated)}`));
     if (row.process === 'not_running') meta.append(node('span','error','监控进程已退出，请检查后重新开启'));
     main.append(meta);
     const state=states[row.status] || ['未知状态','warning']; side.append(node('span',`pill ${state[1]}`,state[0]));
@@ -304,6 +304,7 @@ async function openChooser(id='') {
   const generation=++pickerGeneration, auth=authGeneration;
   pickerView(false);
   $('manual-selection').open=false;
+  $('max-resumes').value='1';
   showAllThreads=false;
   $('thread-id').value=id; invalidateCheck(); updateSelection(); $('search').value=''; $('thread-error').textContent='';
   const hasList=threadsLoadedAt>0;
