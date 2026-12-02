@@ -46,7 +46,7 @@ class ReadOnlyServer:
         env = os.environ.copy()
         env['CODEX_HOME'] = self.home
         # No shell, no API key handling, no login mutation and no model runs.
-        self.process = subprocess.Popen([self.binary, 'app-server', '--stdio'], env=dict(env, USERPROFILE=os.environ.get('USERPROFILE', ''), LOCALAPPDATA=os.environ.get('LOCALAPPDATA', ''), APPDATA=os.environ.get('APPDATA', ''), HOMEDRIVE=os.environ.get('HOMEDRIVE', ''), HOMEPATH=os.environ.get('HOMEPATH', '')),
+        self.process = subprocess.Popen([self.binary, 'app-server', '--stdio'], env=env,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL,
                                         creationflags=WINDOWS_NO_WINDOW if self.system == 'windows' else 0)

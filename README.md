@@ -20,6 +20,7 @@ This repository uses `e5cc1a8` (upstream v0.3.6) as its base. The local customiz
 | --- | --- | --- |
 | Hidden Windows child processes | `CREATE_NO_WINDOW` for version discovery, read-only App queries, notifications, and Web command calls reduces background console flashes | `codex_resume/runtime.py`, `app.py`, `rpc.py`, `__main__.py`, `web.py` |
 | Recent conversation selection | Show the 10 most recently updated conversations by default; expand all; search the full list while retaining the archive filter | `codex_resume/static/app.js`, `index.html` |
+| Faster lists and live checks | Read display metadata through the official index; check one native App chat independently of the list connection | `codex_resume/tasks.py`, `web.py` |
 | Dashboard after Windows login | The existing local scheduled task starts the Web service without a console window; no conversation is automatically enrolled | [Windows source references](examples/windows/README.md) |
 | Desktop entry and automatic connection | Open the browser without a console window; read and validate this service run's local credential before connecting | `examples/windows/web-control.ps1`, `web-open.vbs` |
 | Matching desktop icon | Use the upstream dashboard icon style for the desktop entry | [ICO asset](docs/assets/relay.ico) |

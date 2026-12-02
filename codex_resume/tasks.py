@@ -21,11 +21,12 @@ LIVE_REOPEN_TIMEOUT = 5.0
 LIVE_REOPEN_ATTEMPT_TIMEOUT = 0.75
 
 
-def list_conversations(server, archive_filters=(False, True), timeout=55):
+def list_conversations(server, archive_filters=(False, True), timeout=55, index_only=False):
     """Consume all pages, including archives; don't silently return only page one.
 
     timeout: total seconds allowed for all pages across all archive filters.
     Callers with large accounts can raise this via --list-timeout.
+    index_only: display metadata without scanning rollout files for repairs.
     """
     rows, ids = [], set()
     deadline = time.monotonic() + timeout
@@ -36,6 +37,8 @@ def list_conversations(server, archive_filters=(False, True), timeout=55):
                 raise RuntimeError('对话列表尚未读取完整，请稍后重试')
             params = {'limit': 100, 'archived': archived, 'sourceKinds': SOURCES,
                       'sortKey': 'updated_at', 'modelProviders': []}
+            if index_only:
+                params['useStateDbOnly'] = True
             if cursor is not None:
                 params['cursor'] = cursor
             page = server.query('thread/list', params)

@@ -48,6 +48,67 @@ class NativeDiagnosticTests(unittest.TestCase):
         native.assert_called_once_with(Path('/home'), Path('/app'), read_only=True)
 
 
+class NativeCheckTests(unittest.TestCase):
+    @patch('codex_resume.web.windows_pipe_present', return_value=False)
+    @patch('codex_resume.web.app_tools_available', return_value=True)
+    @patch('codex_resume.tasks.live_assessment')
+    def test_native_check_does_not_wait_for_the_list_reader(self, live, _available, _legacy):
+        backend = Backend(SimpleNamespace(home=Path('/home'), app=Path('/app'), state_dir=Path('/state')))
+        backend.use_in_process = True
+        live.return_value = {'threadId': THREAD, 'source': 'live', 'canMonitor': False,
+                             'taskState': 'archived', 'decision': 'stop'}
+        with patch.object(backend, '_read_only', side_effect=AssertionError('list reader used')), \
+                patch.object(backend, 'command') as command:
+            result = backend.check(THREAD)
+        self.assertFalse(result['canMonitor'])
+        self.assertEqual(result['taskState'], 'archived')
+        live.assert_called_once_with(Path('/home'), Path('/app'), THREAD)
+        command.assert_not_called()
+
+    @patch('codex_resume.web.windows_pipe_present', return_value=False)
+    @patch('codex_resume.web.app_tools_available', return_value=True)
+    @patch('codex_resume.tasks.live_assessment', return_value=None)
+    @patch('codex_resume.tasks.inspect_task')
+    def test_unloaded_native_chat_keeps_the_history_fallback(self, inspect, _live, _available, _legacy):
+        backend = Backend(SimpleNamespace(home=Path('/home'), app=Path('/app'), state_dir=Path('/state')))
+        backend.use_in_process = True
+        inspect.return_value = {'threadId': THREAD, 'source': 'history', 'canMonitor': False}
+        with patch.object(backend, '_read_only') as reader:
+            result = backend.check(THREAD)
+        self.assertFalse(result['canMonitor'])
+        self.assertEqual(result['source'], 'history')
+        inspect.assert_called_once_with(Path('/home'), Path('/app'), THREAD,
+            list_timeout=55, server=reader.return_value.__enter__.return_value)
+
+    @patch('codex_resume.web.list_conversations')
+    def test_only_display_listing_uses_indexed_metadata_and_can_fall_back(self, conversations):
+        backend = Backend(SimpleNamespace(home=Path('/home'), app=Path('/app'), state_dir=Path('/state')))
+        backend.use_in_process = True
+        conversations.return_value = []
+        with patch.object(backend, '_read_only') as reader:
+            self.assertEqual(backend._list_threads(), [])
+        conversations.assert_called_once_with(reader.return_value.__enter__.return_value,
+                                              timeout=55, index_only=True)
+        conversations.side_effect = RuntimeError('index option unsupported')
+        with patch.object(backend, '_read_only'), patch.object(backend, 'command', return_value=[]) as command:
+            self.assertEqual(backend._list_threads(), [])
+        command.assert_called_once_with('list')
+
+    def test_indexed_discovery_preserves_pagination_and_archive_filters(self):
+        from codex_resume.tasks import list_conversations
+        reader = MagicMock()
+        reader.query.side_effect = [
+            {'data': [{'id': 'a'}], 'nextCursor': 'next'},
+            {'data': [{'id': 'b'}], 'nextCursor': None},
+            {'data': [{'id': 'c'}], 'nextCursor': None}]
+        rows = list_conversations(reader, index_only=True)
+        self.assertEqual([(r['id'], r['archived']) for r in rows],
+                         [('a', False), ('b', False), ('c', True)])
+        params = [call.args[1] for call in reader.query.call_args_list]
+        self.assertTrue(all(p['useStateDbOnly'] is True for p in params))
+        self.assertEqual(params[1]['cursor'], 'next')
+
+
 class HTTPTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

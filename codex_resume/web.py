@@ -14,7 +14,8 @@ from urllib.parse import urlsplit, parse_qs
 import uuid
 
 from .rpc import ReadOnlyServer
-from .runtime import WINDOWS_NO_WINDOW, codex_binary, discover_app_path
+from .app_tools import available as app_tools_available
+from .runtime import WINDOWS_NO_WINDOW, codex_binary, discover_app_path, windows_pipe_present
 from .tasks import list_conversations
 
 STATIC = Path(__file__).with_name('static')
@@ -104,7 +105,8 @@ class Backend:
             return self.command('list')
         try:
             with self._read_only() as server:
-                return list_conversations(server, timeout=getattr(self.args, 'list_timeout', 55))
+                return list_conversations(server, timeout=getattr(self.args, 'list_timeout', 55),
+                                          index_only=True)
         except Exception:
             # An unexpected engine or protocol change keeps the guarded, slower
             # CLI path instead of breaking the picker.
@@ -118,7 +120,7 @@ class Backend:
         cmd += ['--state-dir', str(self.args.state_dir), *parts]
         try:
             result = subprocess.run(cmd, cwd=Path(__file__).resolve().parent.parent,
-                                    env=dict(os.environ, PYTHONIOENCODING='utf-8', USERPROFILE=os.environ.get('USERPROFILE', ''), LOCALAPPDATA=os.environ.get('LOCALAPPDATA', ''), APPDATA=os.environ.get('APPDATA', ''), HOMEDRIVE=os.environ.get('HOMEDRIVE', ''), HOMEPATH=os.environ.get('HOMEPATH', '')),
+                                    env=dict(os.environ, PYTHONIOENCODING='utf-8'),
                                     capture_output=True, encoding='utf-8', timeout=65,
                                     creationflags=WINDOWS_NO_WINDOW)
         except subprocess.TimeoutExpired:
@@ -126,12 +128,6 @@ class Backend:
             raise APIError('操作超时，结果未确认。请刷新监控记录；不要重复点击开启。', 504)
         if result.returncode:
             message = result.stderr.strip()
-            # Diagnostic: log the raw failure so we can see what broke
-            try:
-                diag_path = Path(self.args.state_dir) / 'last-check-error.txt'
-                diag_path.write_text(result.stderr, encoding='utf-8', errors='replace')
-            except Exception:
-                pass
             if not message or len(message) > 300 or 'Traceback' in message:
                 message = '操作未成功。请检查 App 是否打开、任务是否可读取，以及本机工具日志。'
             raise APIError(message, 409)
@@ -223,12 +219,18 @@ class Backend:
         target = thread_id(value)
         if not self.use_in_process:
             return self.command('check', target)
-        from .tasks import inspect_task
+        from .tasks import inspect_task, live_assessment
         try:
-            with self._read_only() as server:
-                result = inspect_task(self.args.home, self._engine(), target,
-                                      list_timeout=getattr(self.args, 'list_timeout', 55),
-                                      server=server)
+            app_path = self._engine()
+            result = None
+            if app_tools_available(self.args.home, app_path) and not windows_pipe_present():
+                # Native snapshots already check this UUID's archive and guard state.
+                result = live_assessment(self.args.home, app_path, target)
+            if result is None:
+                with self._read_only() as server:
+                    result = inspect_task(self.args.home, app_path, target,
+                                          list_timeout=getattr(self.args, 'list_timeout', 55),
+                                          server=server)
         except Exception:
             # Any in-process surprise keeps the guarded CLI answer.
             return self.command('check', target)

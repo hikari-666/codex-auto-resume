@@ -9,7 +9,6 @@ import uuid
 
 from .app import AppError, Desktop, check_version, open_selected_thread
 from .app_tools import AppToolsDesktop, available as app_tools_available
-from .persisted import PersistedDesktop
 from .controller import Controller
 from .policy import quota_status
 from .rpc import ReadOnlyServer
@@ -55,8 +54,6 @@ def parser():
         item.add_argument('thread', type=identifier)
         item.add_argument('--max-resumes', type=positive, default=3, help='该任务累计尝试次数上限（默认 3）')
         item.add_argument('--limit-id', default=None, help='多个额度桶时显式选择；单 codex 桶自动识别')
-        item.add_argument('--unverified-send', action='store_true',
-                          help='桌面通道缺失时改用 codex queue 发送；不核验审批/排队状态，默认关闭')
         if name == '_watch':
             item.add_argument('--lock-fd', type=int, default=None, help=argparse.SUPPRESS)
     return p
@@ -77,8 +74,6 @@ def watch_process_spec(args, lock_fd=None):
         cmd += ['--lock-fd', str(lock_fd)]
     if args.limit_id:
         cmd += ['--limit-id', args.limit_id]
-    if getattr(args, 'unverified_send', False):
-        cmd += ['--unverified-send']
     return cmd, Path(__file__).resolve().parent.parent, None
 
 
@@ -172,17 +167,9 @@ def serve_watch(args, store):
         store.lock(args.thread, inherited_fd=args.lock_fd)
     app_path = args.app
 
-    shared_desktop = None
-
     def connect_desktop():
-        nonlocal app_path, shared_desktop
+        nonlocal app_path
         app_path = args.app if args.app is not None else discover_app_path()
-        if getattr(args, 'unverified_send', False):
-            # Keep one read-only engine for the whole watch: a step every 30s
-            # otherwise pays ~1.7s of engine start/stop each time.
-            if shared_desktop is None:
-                shared_desktop = PersistedDesktop(args.home, app_path, persistent=True)
-            return shared_desktop
         if app_tools_available(args.home, app_path) and not windows_pipe_present():
             return AppToolsDesktop(args.home, app_path)
         return Desktop(args.home, app_path)
@@ -212,21 +199,17 @@ def serve_watch(args, store):
                             open_thread=load_original,
                             notify=lambda status, reason: notify_user(args.thread, status, reason))
     previous = None
-    try:
-        while controller.step():
-            state = store.get(args.thread)
-            status = (state['status'], state['reason'])
-            if status != previous:
-                output({'time': time.time(), 'status': status[0], 'reason': status[1]})
-                previous = status
-            # Small cancellable sleeps; after a wake from sleep step() rechecks.
-            for _ in range(30):
-                if not store.get(args.thread)['enabled']:
-                    return
-                time.sleep(1)
-    finally:
-        if shared_desktop is not None:
-            shared_desktop.close()
+    while controller.step():
+        state = store.get(args.thread)
+        status = (state['status'], state['reason'])
+        if status != previous:
+            output({'time': time.time(), 'status': status[0], 'reason': status[1]})
+            previous = status
+        # Small cancellable sleeps; after a wake from sleep step() rechecks.
+        for _ in range(30):
+            if not store.get(args.thread)['enabled']:
+                return
+            time.sleep(1)
     state = store.get(args.thread)
     output({'status': state['status'], 'reason': state['reason']})
 
