@@ -14,6 +14,8 @@ from codex_resume.__main__ import main, parser
 from codex_resume.runtime import (_windows_package_family, codex_binary, default_app_path,
                                   discover_app_path, windows_pipe_present)
 from codex_resume.web import APIError, Backend
+from codex_resume.app import AppError
+from codex_resume.app_tools import AppToolsDesktop, _installation_root, available
 
 THREAD = '11111111-1111-4111-8111-111111111111'
 # The App is an MSIX package: its processes run from the package directory and
@@ -528,6 +530,95 @@ class CommandWiringTests(unittest.TestCase):
         self.invoke('--app', str(chosen), 'doctor')
         discover.assert_not_called()
         version.assert_called_once_with(chosen.expanduser().absolute())
+
+
+class AppToolsInstallationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.local = Path(self.temp.name).resolve()
+        environment = patch.dict(os.environ, {'LOCALAPPDATA': str(self.local)})
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.package = self.local / 'WindowsApps' / 'OpenAI.Codex_test_x64__2p2nqsd0c76g0'
+        self.host = self.package / 'app' / 'ChatGPT.exe'
+        self.host.parent.mkdir(parents=True)
+        self.host.touch()
+        self.engine = self.local / 'OpenAI' / 'Codex' / 'bin' / 'hash' / 'codex.exe'
+        self.engine.parent.mkdir(parents=True)
+        self.engine.touch()
+        self.table = ProcessTable()
+        self.table.images[APP_HOST] = str(self.host)
+        self.table.engine(self.engine)
+
+    def test_app_owned_relocated_engine_maps_to_verified_package(self):
+        with self.table.apply(), \
+                patch('codex_resume.app_tools.platform_name', return_value='windows'), \
+                patch('codex_resume.app_tools.os.listdir', return_value=['codex-app-tools-test']):
+            self.assertEqual(_installation_root(self.engine), self.package)
+            self.assertTrue(available(Path.home() / '.codex', self.engine))
+            self.assertFalse(available(self.local / 'other-home', self.engine))
+
+    def test_packaged_layout_remains_supported(self):
+        engine = self.package / 'app' / 'resources' / 'codex.exe'
+        engine.parent.mkdir()
+        engine.touch()
+        with self.table.apply():
+            self.assertEqual(_installation_root(engine), self.package)
+
+    def test_query_process_is_not_evidence_for_a_relocated_engine(self):
+        self.table.rows = self.table.rows[:1]
+        self.table.engine(self.engine, parent=self.table.python())
+        with self.table.apply():
+            self.assertIsNone(_installation_root(self.engine))
+
+    def test_relocated_engine_outside_install_root_is_rejected(self):
+        outside = self.local / 'outside' / 'codex.exe'
+        outside.parent.mkdir()
+        outside.touch()
+        self.table.engine(outside)
+        with self.table.apply():
+            self.assertIsNone(_installation_root(outside))
+
+    def test_multiple_verified_app_packages_are_ambiguous(self):
+        second = self.table.add('ChatGPT.exe', 1,
+            self.local / 'WindowsApps' / 'OpenAI.Codex_other' / 'app' / 'ChatGPT.exe')
+        self.table.families[second] = 'OpenAI.Codex_2p2nqsd0c76g0'
+        with self.table.apply():
+            self.assertIsNone(_installation_root(self.engine))
+
+    def test_relocated_directory_link_cannot_escape_install_root(self):
+        redirected = self.local / 'redirected'
+        redirected.mkdir()
+        (redirected / 'codex.exe').touch()
+        link = self.engine.parent.parent / 'redirect'
+        if not directory_link(link, redirected):
+            self.skipTest('directory links unavailable')
+        self.table.engine(link / 'codex.exe')
+        with self.table.apply():
+            self.assertIsNone(_installation_root(link / 'codex.exe'))
+
+    def test_pipe_owner_must_match_package_identity_and_installation(self):
+        desk = AppToolsDesktop(Path.home() / '.codex', self.engine, read_only=True)
+        desk.pipe = Mock(handle=123)
+        def owner(_handle, pointer):
+            pointer._obj.value = APP_HOST
+            return 1
+        api = Mock()
+        api.kernel32.GetNamedPipeServerProcessId.side_effect = owner
+        with self.table.apply(), \
+                patch('codex_resume.app_tools.ctypes.windll', api, create=True), \
+                patch('codex_resume.app_tools._windows_image_path', return_value=str(self.host)) as image, \
+                patch('codex_resume.app_tools._windows_package_family',
+                      return_value='OpenAI.Codex_2p2nqsd0c76g0') as family:
+            self.assertEqual(desk._verify_owner(), APP_HOST)
+            family.return_value = 'unrelated_package'
+            with self.assertRaises(AppError):
+                desk._verify_owner()
+            family.return_value = 'OpenAI.Codex_2p2nqsd0c76g0'
+            image.return_value = str(self.local / 'OpenAI.Codex_other' / 'app' / 'ChatGPT.exe')
+            with self.assertRaises(AppError):
+                desk._verify_owner()
 
 
 if __name__ == '__main__':

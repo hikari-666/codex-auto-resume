@@ -245,7 +245,7 @@ def diagnose(home, app_path, version):
     except PermissionError:
         result['ipcReason'] = '桌面套接字或管道访问被拒绝'
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):
-        result['ipcReason'] = '旧版桌面接口握手未完成；请检查应用是否运行以及协议是否兼容'
+        result['ipcReason'] = '桌面连接握手未完成；请检查应用是否运行以及协议是否兼容'
     return result
 
 

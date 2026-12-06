@@ -472,6 +472,44 @@ class LazyEngineTests(unittest.TestCase):
         self.assertEqual(argv[argv.index('--app') + 1], str(Path('/explicit/codex.exe')))
 
 
+class EngineRefreshTests(unittest.TestCase):
+    @patch('codex_resume.web.discover_app_path')
+    def test_automatic_engine_cache_refreshes_after_app_update(self, discover):
+        backend = Backend(SimpleNamespace(home=Path('/home'), app=None, state_dir=Path('/state')))
+        discover.side_effect = [Path('/old/codex.exe'), Path('/new/codex.exe')]
+        with patch('codex_resume.web.time.monotonic', return_value=100) as clock:
+            self.assertEqual(backend._engine(), Path('/old/codex.exe'))
+            backend.version_cache = {'version': 'old'}
+            clock.return_value = 100 + backend.ENGINE_TTL - 1
+            self.assertEqual(backend._engine(), Path('/old/codex.exe'))
+            clock.return_value += 1
+            self.assertEqual(backend._engine(), Path('/new/codex.exe'))
+        self.assertIsNone(backend.version_cache)
+        self.assertEqual(discover.call_count, 2)
+
+    @patch('codex_resume.web.ReadOnlyServer')
+    def test_engine_change_closes_only_the_old_read_only_reader(self, server):
+        backend = Backend(SimpleNamespace(home=Path('/home'), app=None, state_dir=Path('/state')))
+        old, new = MagicMock(), MagicMock()
+        old.binary, new.binary = '/old/codex.exe', '/new/codex.exe'
+        server.side_effect = [old, new]
+        with patch.object(backend, '_engine', side_effect=[Path(old.binary), Path(new.binary)]), \
+                patch('codex_resume.web.codex_binary', side_effect=lambda p: p):
+            with backend._read_only():
+                pass
+            with backend._read_only():
+                pass
+        old.__exit__.assert_called_once()
+        self.assertIs(backend.reader, new)
+        new.__exit__.assert_not_called()
+
+    @patch('codex_resume.web.discover_app_path', side_effect=AssertionError('explicit engine rediscovered'))
+    def test_explicit_engine_override_is_preserved(self, _discover):
+        path = Path('/explicit/codex.exe')
+        backend = Backend(SimpleNamespace(home=Path('/home'), app=path, state_dir=Path('/state')))
+        self.assertEqual(backend._engine(), path)
+
+
 class ServerLimitTests(unittest.TestCase):
     def test_worker_pool_rejects_excess_connections_and_releases_slots(self):
         server=CompanionServer(('127.0.0.1',0),FakeBackend(),token='pool-test')

@@ -19,7 +19,9 @@ from .app import AppError, AppUpdatedBeforeDispatch, ConnectionUnavailable, Thre
 from .policy import Decision, quota_failure
 from .rpc import ReadOnlyServer
 from .runtime import (CODEX_PACKAGE_FAMILY, _package_root, _windows_image_path,
-                      _windows_package_family, codex_binary, platform_name)
+                      _windows_package_family, _app_engine_paths, _app_package_roots,
+                      _resolved, _trusted_binaries, _windows_local_app_data,
+                      WINDOWS_ENGINE_DIR, codex_binary, platform_name)
 
 
 PIPE_DIR = r'\\.\pipe' + '\\'
@@ -27,11 +29,27 @@ PIPE_PREFIX = 'codex-app-tools-'
 MAX_FRAME = 8 * 1024 * 1024
 
 
+def _installation_root(app_path):
+    """Bind packaged or App-owned relocated engines to one verified installation."""
+    binary = codex_binary(app_path, 'windows')
+    package = _package_root(binary)
+    if package is not None:
+        return package
+    root = _resolved(_windows_local_app_data()) / WINDOWS_ENGINE_DIR
+    if _resolved(root) != root or not _trusted_binaries([binary], root):
+        return None
+    engines, _unattributed = _app_engine_paths()
+    if _resolved(binary) not in _trusted_binaries(engines, root):
+        return None
+    packages = _app_package_roots()
+    return packages[0] if len(packages) == 1 else None
+
+
 def available(home, app_path):
-    """Use only the package engine for the same default home as the App."""
+    """Use only a verified App installation and the App's default account home."""
     if platform_name() != 'windows' or Path(home).resolve() != (Path.home() / '.codex').resolve():
         return False
-    if _package_root(codex_binary(app_path, 'windows')) is None:
+    if _installation_root(app_path) is None:
         return False
     try:
         return len([name for name in os.listdir(PIPE_DIR) if name.startswith(PIPE_PREFIX)]) == 1
@@ -83,7 +101,7 @@ class AppToolsDesktop:
             raise ConnectionUnavailable('无法核验 App 工具桥所属进程')
         image = _windows_image_path(pid.value)
         actual_root = _package_root(image)
-        expected_root = _package_root(codex_binary(self.app_path, 'windows'))
+        expected_root = _installation_root(self.app_path)
         if (not image or Path(image).name.lower() != 'chatgpt.exe'
                 or (_windows_package_family(pid.value) or '').lower() != CODEX_PACKAGE_FAMILY
                 or actual_root is None or actual_root != expected_root):

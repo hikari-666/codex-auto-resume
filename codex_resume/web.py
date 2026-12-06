@@ -50,6 +50,7 @@ class Backend:
     use_in_process = False
     PREWARM_INTERVAL = 60
     THREADS_TTL = 70
+    ENGINE_TTL = 30
 
     def __init__(self, args):
         self.args = args
@@ -65,6 +66,7 @@ class Backend:
         self.reader_lock = threading.Lock()
         self.reader = None
         self.engine = None
+        self.engine_checked_at = 0
         self.version_cache = None
         self.version_cache_at = 0
         self.prewarm_lock = threading.Lock()
@@ -73,8 +75,13 @@ class Backend:
     def _engine(self):
         if self.args.app is not None:
             return self.args.app
-        if self.engine is None:
-            self.engine = discover_app_path()
+        now = time.monotonic()
+        if self.engine is None or now - self.engine_checked_at >= self.ENGINE_TTL:
+            engine = discover_app_path()
+            if engine != self.engine:
+                self.version_cache = None
+            self.engine = engine
+            self.engine_checked_at = now
         return self.engine
 
     def _drop_reader(self):
@@ -89,8 +96,11 @@ class Backend:
     def _read_only(self):
         """Reuse the read-only engine; drop it on any failure so it reboots."""
         with self.reader_lock:
+            binary = codex_binary(self._engine())
+            if self.reader is not None and self.reader.binary != str(binary):
+                self._drop_reader()
             if self.reader is None:
-                server = ReadOnlyServer(codex_binary(self._engine()), self.args.home)
+                server = ReadOnlyServer(binary, self.args.home)
                 server.__enter__()
                 self.reader = server
             try:
