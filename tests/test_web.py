@@ -78,7 +78,7 @@ class NativeCheckTests(unittest.TestCase):
         self.assertFalse(result['canMonitor'])
         self.assertEqual(result['source'], 'history')
         inspect.assert_called_once_with(Path('/home'), Path('/app'), THREAD,
-            list_timeout=55, server=reader.return_value.__enter__.return_value)
+            list_timeout=55, server=reader.return_value.__enter__.return_value, allow_navigation=False)
 
     @patch('codex_resume.web.list_conversations')
     def test_only_display_listing_uses_indexed_metadata_and_can_fall_back(self, conversations):
@@ -408,6 +408,17 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(value['ipc'], 'unavailable')
         self.assertEqual(value['ipcReason'], 'desktop transport missing')
         self.assertNotIn('credits',value)
+
+    def test_quota_display_normalizes_five_hour_and_weekly_by_duration(self):
+        five = {'usedPercent': 22, 'windowDurationMins': 300, 'resetsAt': 2000}
+        week = {'usedPercent': 77, 'windowDurationMins': 10080, 'resetsAt': 9000}
+        raw = {'app': {'version': 'test'}, 'ipc': 'connected', 'ready': True, 'reason': 'ok',
+               'rateLimits': {'primary': week, 'secondary': five}}
+        with patch.object(self.backend, 'command', return_value=raw):
+            result = self.backend.quota()
+        self.assertEqual(result['primary'], five)
+        self.assertEqual(result['secondary'], week)
+
     def test_command_timeout_no_retry(self):
         import subprocess
         with patch('codex_resume.web.subprocess.run',side_effect=subprocess.TimeoutExpired('test',65)) as run:

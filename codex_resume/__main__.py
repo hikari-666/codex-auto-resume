@@ -176,6 +176,8 @@ def serve_watch(args, store):
 
     def read_quota():
         # Resolve the installed engine on each due check, including after updates.
+        nonlocal app_path
+        app_path = args.app if args.app is not None else discover_app_path()
         with ReadOnlyServer(codex_binary(app_path), args.home) as reader:
             return reader.query('account/rateLimits/read')
 
@@ -190,11 +192,14 @@ def serve_watch(args, store):
             if any(r['id'] == tid for r in list_conversations(reader, (True,))):
                 return False
             saved = read_stored_thread(reader, tid)
-        if not stored_assessment(saved, tid)['canMonitor']:
+        assessment = stored_assessment(saved, tid)
+        if not assessment['canMonitor']:
             return False
+        if assessment['taskState'] != 'quota_limited':
+            return None
         if not store.get(tid)['enabled']:
             return False
-        open_selected_thread(app_path, tid)
+        return True if open_selected_thread(app_path, tid) is not False else None
     controller = Controller(args.thread, store, connect_desktop, read_quota, args.limit_id,
                             open_thread=load_original,
                             notify=lambda status, reason: notify_user(args.thread, status, reason))
@@ -269,8 +274,9 @@ def main(argv=None):
     if args.command in ('doctor', 'check', 'list', 'start', '_watch'):
         version = check_version(args.app)
     if args.command == 'check':
-        result = inspect_task(args.home, args.app, args.thread, list_timeout=args.list_timeout)
-        output(dict(result, note='只读检查；没有开启托管或发送消息；仅在桌面通道可用时可能请求加载所选原对话'))
+        result = inspect_task(args.home, args.app, args.thread, list_timeout=args.list_timeout,
+                              allow_navigation=False)
+        output(dict(result, note='只读后台检查；没有打开聊天、开启托管或发送消息；发送前仍需实时核验'))
         return
     if args.command == 'doctor':
         output(diagnose(args.home, args.app, version))
@@ -299,7 +305,7 @@ def main(argv=None):
         elif args.command == 'start':
             # Validate the exact thread before arming a background process.
             assessment = inspect_task(args.home, args.app, args.thread,
-                                      list_timeout=args.list_timeout)
+                                      list_timeout=args.list_timeout, allow_navigation=False)
             if not assessment['canMonitor']:
                 raise RuntimeError(assessment['reason'])
             if store.uncertain(args.thread):

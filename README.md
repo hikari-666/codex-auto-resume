@@ -12,6 +12,8 @@
 
 ## Snapshot scope
 
+Starting a watcher reads quota in the background without opening a chat. Reset scheduling uses the five-hour window by default and switches to the weekly window only when its remaining quota is zero. Window identity comes from its duration; both windows and live task safeguards are still rechecked before delivery.
+
 Existing upstream source, launchers, tests, and useful behavior are preserved. Customizations focus on Windows background windows, dashboard access, and recent conversation selection. Installation, update, download, and promotional entry points have been removed from this page.
 
 This repository uses `e5cc1a8` (upstream v0.3.6) as its base. The local customization originated on v0.3.5 and was later upgraded to v0.3.6 while preserving it. Subsequent fixes cover packaged-engine discovery, avoiding conversation popups when the channel is missing, and accurate compatibility status. Reviewable source and sanitized scripts are stored here; personal runtime configuration and state remain on the computer. Future updates remain manual comparisons, without an automatic updater.

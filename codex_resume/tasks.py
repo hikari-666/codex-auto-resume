@@ -160,7 +160,7 @@ def live_assessment(home, app_path, thread_id, timeout=None):
                 for r in state.get('requests', [])) if isinstance(state.get('requests'), list) else 0}
 
 
-def inspect_task(home, app_path, thread_id, list_timeout=55, server=None):
+def inspect_task(home, app_path, thread_id, list_timeout=55, server=None, allow_navigation=True):
     thread_id = str(uuid.UUID(thread_id))
     # Archiving is a user stop signal, even if the last persisted turn was still
     # in progress. Never navigate to or enroll an archived conversation.
@@ -185,7 +185,7 @@ def inspect_task(home, app_path, thread_id, list_timeout=55, server=None):
     navigation_skipped = False
     navigation_requested = False
     try:
-        navigation_skipped = open_selected_thread(app_path, thread_id) is False
+        navigation_skipped = not allow_navigation or open_selected_thread(app_path, thread_id) is False
     except (ConnectionUnavailable, ConnectionError, FileNotFoundError, TimeoutError, socket.timeout):
         pass
     else:
@@ -212,6 +212,9 @@ def inspect_task(home, app_path, thread_id, list_timeout=55, server=None):
                 time.sleep(min(LIVE_REOPEN_RETRY_INTERVAL, remaining))
     with _reader(server, app_path, home) as reader:
         result = stored_assessment(read_stored_thread(reader, thread_id), thread_id)
+    if not allow_navigation:
+        return dict(result, connection='waiting', reason=result['reason'] +
+                    '；后台检查不会打开聊天，发送前仍需核验实时状态与额度')
     if navigation_skipped:
         if app_tools_available(home, app_path):
             return dict(result, connection='waiting', reason=result['reason'] +

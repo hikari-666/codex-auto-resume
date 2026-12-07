@@ -171,6 +171,24 @@ def numeric(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def quota_windows(bucket):
+    """Identify the five-hour and weekly windows by duration, not field position."""
+    windows = {}
+    for key in ('primary', 'secondary'):
+        window = bucket.get(key)
+        if window is None:
+            continue
+        if not isinstance(window, dict):
+            raise ValueError('不支持的额度窗口结构')
+        duration = window.get('windowDurationMins')
+        if not numeric(duration) or duration not in (300, 10080) or duration in windows:
+            raise ValueError('无法准确区分五小时和周限窗口')
+        windows[duration] = window
+    if 300 not in windows:
+        raise ValueError('缺少五小时窗口额度数据')
+    return windows[300], windows.get(10080)
+
+
 def quota_status(response, now, limit_id=None, stale_count=0):
     """Return (ready, next_check_epoch, explanation). Always re-read after reset.
 
@@ -198,29 +216,28 @@ def quota_status(response, now, limit_id=None, stale_count=0):
     reached = bucket.get('rateLimitReachedType')
     if reached not in (None, 'rate_limit_reached'):
         return False, None, '账户存在非窗口额度限制'
-    exhausted = []
-    windows = [bucket.get('primary'), bucket.get('secondary')]
-    if windows[0] is None:
-        return False, None, '缺少主窗口额度数据'
+    try:
+        five_hour, weekly = quota_windows(bucket)
+    except ValueError as exc:
+        return False, None, str(exc)
+    windows = [w for w in (five_hour, weekly) if w is not None]
     for window in windows:
-        if window is None:
-            continue
-        if not isinstance(window, dict):
-            return False, None, '不支持的额度窗口结构'
         used, reset, duration = (window.get(k) for k in ('usedPercent', 'resetsAt', 'windowDurationMins'))
         if not numeric(used) or not 0 <= used <= 100 or not numeric(reset) or reset <= 0 or not numeric(duration) or duration <= 0:
             return False, None, '额度数据不完整，不能推测可用时间'
-        if used >= 100:
-            exhausted.append(reset)
-        elif reset <= now:
+    # Only a genuinely exhausted weekly window overrides the five-hour reset.
+    selected = weekly if weekly is not None and weekly['usedPercent'] == 100 else five_hour
+    if selected['usedPercent'] == 100:
+        label = '周限' if selected is weekly else '五小时窗口'
+        return False, max(now + 15, selected['resetsAt'] + 5), f'{label}剩余额度为 0，后台等待重置后重新核验'
+    for window in windows:
+        if window['resetsAt'] <= now:
             if stale_count >= _MAX_STALE:
                 return False, None, (
                     f'额度数据已连续 {stale_count} 次显示过期（本地时钟可能比服务器快）；'
                     '请校准系统时钟后重新启动监控'
                 )
             return False, now + 60, '额度数据已过期，稍后重新读取'
-    if exhausted:
-        return False, max(now + 15, max(exhausted) + 5), '额度仍不足，等待实际重置后再检查'
     if reached:
         return False, now + 15, '服务仍标记额度耗尽，稍后再检查'
     if ordinary_usage is not True and 'ordinaryUsageAllowed' in response:

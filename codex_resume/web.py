@@ -17,6 +17,7 @@ from .rpc import ReadOnlyServer
 from .app_tools import available as app_tools_available
 from .runtime import WINDOWS_NO_WINDOW, codex_binary, discover_app_path, windows_pipe_present
 from .tasks import list_conversations
+from .policy import quota_windows
 
 STATIC = Path(__file__).with_name('static')
 ASSETS = {'/': ('index.html', 'text/html; charset=utf-8'),
@@ -240,23 +241,27 @@ class Backend:
                 with self._read_only() as server:
                     result = inspect_task(self.args.home, app_path, target,
                                           list_timeout=getattr(self.args, 'list_timeout', 55),
-                                          server=server)
+                                          server=server, allow_navigation=False)
         except Exception:
             # Any in-process surprise keeps the guarded CLI answer.
             return self.command('check', target)
-        return dict(result, note='只读检查；没有开启托管或发送消息；仅在桌面通道可用时可能请求加载所选原对话')
+        return dict(result, note='只读后台检查；没有打开聊天、开启托管或发送消息；发送前仍需实时核验')
 
     def quota(self):
         with self.quota_lock:
             if self.cached_quota is None or time.monotonic() - self.cached_at >= 45:
                 raw = self._diagnose()
                 limits = raw.get('rateLimits') or {}
+                try:
+                    five_hour, weekly = quota_windows(limits)
+                except ValueError:
+                    five_hour = weekly = None
                 self.cached_quota = {'app': raw['app'], 'ipc': raw['ipc'],
                     'ready': raw['ready'], 'reason': raw['reason'],
                     'quotaRead': raw.get('quotaRead', 'unknown'),
                     'quotaReason': raw.get('quotaReason', raw['reason']),
                     'ipcReason': raw.get('ipcReason', ''),
-                    'primary': limits.get('primary'), 'secondary': limits.get('secondary'),
+                    'primary': five_hour, 'secondary': weekly,
                     'limitId': limits.get('limitId'), 'checkedAt': time.time()}
                 self.cached_at = time.monotonic()
             return self.cached_quota

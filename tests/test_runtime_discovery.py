@@ -500,7 +500,7 @@ class CommandWiringTests(unittest.TestCase):
         self.invoke('check', THREAD)
         inspect.assert_called_once_with(Path(self.state).expanduser().absolute(),
                                         Path('/detected/codex.exe').expanduser().absolute(),
-                                        THREAD, list_timeout=55)
+                                        THREAD, list_timeout=55, allow_navigation=False)
 
     @patch('codex_resume.__main__.ReadOnlyServer')
     @patch('codex_resume.__main__.check_version', return_value={'platform': 'windows'})

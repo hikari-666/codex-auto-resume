@@ -90,6 +90,29 @@ class SourceLaunchTests(unittest.TestCase):
         self.assertEqual(desktop.call_args_list, [unittest.mock.call(args.home, old),
                                                  unittest.mock.call(args.home, new)])
 
+    def test_watcher_can_read_quota_before_connecting_to_the_desktop(self):
+        from codex_resume.__main__ import serve_watch
+        args = self.args(); args.app = None; args.lock_fd = None
+        engine = Path('detected/codex.exe')
+        store = unittest.mock.Mock()
+        store.get.return_value = {'status': 'stopped', 'reason': 'finished'}
+        data = quota(100)
+        with patch('codex_resume.__main__.discover_app_path', return_value=engine) as discover, \
+                patch('codex_resume.__main__.codex_binary', side_effect=lambda p: p), \
+                patch('codex_resume.__main__.ReadOnlyServer') as reader, \
+                patch('codex_resume.__main__.Desktop') as desktop, \
+                patch('codex_resume.__main__.Controller') as controller, \
+                patch('codex_resume.__main__.output'):
+            reader.return_value.__enter__.return_value.query.return_value = data
+            def step():
+                self.assertEqual(controller.call_args.args[3](), data)
+                return False
+            controller.return_value.step.side_effect = step
+            serve_watch(args, store)
+        discover.assert_called_once_with()
+        reader.assert_called_once_with(engine, args.home)
+        desktop.assert_not_called()
+
     def test_missing_legacy_pipe_does_not_stop_watch_from_stale_history(self):
         from codex_resume.__main__ import serve_watch
         args = self.args()
@@ -308,6 +331,35 @@ class PolicyTests(unittest.TestCase):
     def test_weekly_limit_overrides_short_reset(self):
         ready, when, _ = quota_status(quota(100, 100), 1000)
         self.assertFalse(ready); self.assertEqual(when, 8005)
+
+    def test_weekly_zero_selects_weekly_even_when_five_hour_reset_is_later(self):
+        ready, when, reason = quota_status(quota(100, 100, reset=9000, weekly_reset=2000), 1000)
+        self.assertFalse(ready)
+        self.assertEqual(when, 2005)
+        self.assertIn('周限', reason)
+
+    def test_positive_weekly_headroom_does_not_override_five_hour_reset(self):
+        for weekly in (0, 99.9):
+            ready, when, reason = quota_status(quota(100, weekly), 1000)
+            self.assertFalse(ready)
+            self.assertEqual(when, 2005)
+            self.assertIn('五小时', reason)
+
+    def test_window_identity_uses_duration_even_when_api_fields_are_reversed(self):
+        for primary, secondary, expected in ((100, 23, 2005), (23, 100, 8005)):
+            data = quota(primary, secondary)
+            bucket = data['rateLimitsByLimitId']['codex']
+            bucket['primary'], bucket['secondary'] = bucket['secondary'], bucket['primary']
+            self.assertEqual(quota_status(data, 1000)[:2], (False, expected))
+
+    def test_unknown_or_duplicate_window_duration_is_not_guessed(self):
+        for duration in (60, 300, None, True):
+            data = quota()
+            data['rateLimitsByLimitId']['codex']['secondary']['windowDurationMins'] = duration
+            self.assertEqual(quota_status(data, 1000)[:2], (False, None))
+
+    def test_exhausted_weekly_reset_is_not_replaced_by_a_stale_short_window(self):
+        self.assertEqual(quota_status(quota(20, 100, reset=900), 1000)[:2], (False, 8005))
 
     def test_near_reset_recheck_leaves_time_for_the_send_delay(self):
         ready, when, _ = quota_status(quota(100, reset=1005), 1000)
@@ -595,6 +647,19 @@ class TaskDiscoveryTests(unittest.TestCase):
         run.assert_not_called()
 
 
+    @patch('codex_resume.tasks.open_selected_thread')
+    @patch('codex_resume.tasks.ReadOnlyServer')
+    @patch('codex_resume.tasks.Desktop', side_effect=ConnectionUnavailable())
+    def test_background_preflight_does_not_navigate_to_an_unloaded_chat(self, _desktop, server, opened):
+        reader = server.return_value.__enter__.return_value
+        reader.query.side_effect = [{'data': [], 'nextCursor': None},
+                                   {'thread': self.stored()}, {'thread': self.stored('inProgress')}]
+        result = inspect_task(Path('/home'), Path('/app'), THREAD, allow_navigation=False)
+        self.assertTrue(result['canMonitor'])
+        self.assertEqual(result['connection'], 'waiting')
+        opened.assert_not_called()
+
+
 class FakeDesktop:
     def __init__(self, data):
         self.data, self.calls, self.fail = data, [], False
@@ -768,9 +833,9 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(self.controller.step())
         self.assertFalse(self.desktop.calls)
 
-    def test_normal_completion_stops_without_quota_query(self):
+    def test_normal_completion_stops_after_initial_background_quota_query(self):
         self.desktop.data = state('completed')
-        self.assertFalse(self.controller.step()); self.assertEqual(self.reads, 0)
+        self.assertFalse(self.controller.step()); self.assertEqual(self.reads, 1)
 
     def test_active_long_goal_keeps_enrollment_between_turns_without_sending(self):
         self.desktop.data = state('completed')
@@ -778,7 +843,7 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(self.controller.step())
         self.assertEqual(self.store.get(THREAD)['enabled'], 1)
         self.assertFalse(self.desktop.calls)
-        self.assertEqual(self.reads, 0)
+        self.assertEqual(self.reads, 1)
         self.desktop.data['threadGoal'] = {'status':'complete'}
         self.assertFalse(self.controller.step())
 
@@ -848,13 +913,102 @@ class ControllerTests(unittest.TestCase):
         with patch.object(self.desktop, 'snapshot', side_effect=ConnectionResetError):
             for _ in range(5):
                 self.assertTrue(self.controller.step())
-            self.assertEqual(self.store.get(THREAD)['status'], 'waiting_connection')
+            self.assertEqual(self.store.get(THREAD)['status'], 'waiting_quota')
             self.assertEqual(self.store.get(THREAD)['enabled'], 1)
             self.assertFalse(self.desktop.calls)
         self.controller.clock = lambda: 2100
         self.quota = quota(reset=3000)
         self.assertTrue(self.controller.step())
         self.assertEqual(len(self.desktop.calls), 1)
+
+    def test_start_reads_quota_before_unloaded_chat_and_does_not_open_until_recovered(self):
+        calls, opened = [], []
+        self.quota = quota(100)
+        def read():
+            calls.append('quota')
+            return self.quota
+        def connect():
+            calls.append('desktop')
+            raise ThreadUnavailable('fixture unloaded')
+        self.controller.quota_reader = read
+        self.controller.desktop_factory = connect
+        self.controller.open_thread = opened.append
+        self.assertTrue(self.controller.step())
+        self.assertEqual(calls, ['quota', 'desktop'])
+        self.assertEqual(opened, [])
+        self.assertTrue(self.controller.step())
+        self.assertEqual(calls.count('quota'), 1)
+        self.assertEqual(self.store.get(THREAD)['status'], 'waiting_quota')
+        self.controller.clock = lambda: 2005
+        self.quota = quota(reset=3000)
+        self.assertTrue(self.controller.step())
+        self.assertEqual(opened, [THREAD])
+        self.assertEqual(self.store.count(THREAD), 0)
+
+    def test_new_exhaustion_prevents_navigation_after_previous_headroom(self):
+        self.desktop.data = state('inProgress')
+        self.assertTrue(self.controller.step())
+        opened = []
+        self.controller.open_thread = opened.append
+        self.quota = quota(100)
+        with patch.object(self.desktop, 'snapshot', side_effect=ThreadUnavailable):
+            self.assertTrue(self.controller.step())
+        self.assertEqual(opened, [])
+        self.assertEqual(self.store.get(THREAD)['status'], 'waiting_quota')
+
+    def test_available_quota_does_not_open_an_unloaded_chat_on_start(self):
+        now, opened = [1000], []
+        self.controller.clock = lambda: now[0]
+        def load(target):
+            opened.append(target)
+            return True
+        self.controller.open_thread = load
+        with patch('codex_resume.controller.RESUME_DELAY', 15), \
+                patch.object(self.desktop, 'snapshot', side_effect=ThreadUnavailable):
+            self.assertTrue(self.controller.step())
+            self.assertEqual(opened, [])
+            self.assertEqual(self.store.get(THREAD)['status'], 'waiting_resume')
+            now[0] = 1014
+            self.assertTrue(self.controller.step())
+            self.assertEqual(opened, [])
+            now[0] = 1015
+            self.assertTrue(self.controller.step())
+            self.assertEqual(opened, [THREAD])
+        self.assertEqual(self.controller.poll_interval(), 1)
+        now[0] = 1016
+        with patch('codex_resume.controller.RESUME_DELAY', 15):
+            self.assertTrue(self.controller.step())
+        self.assertEqual(len(self.desktop.calls), 1)
+
+    def test_deferred_loading_does_not_leave_an_expired_one_second_poll(self):
+        self.controller.open_thread = lambda _target: None
+        with patch.object(self.desktop, 'snapshot', side_effect=ThreadUnavailable):
+            self.assertTrue(self.controller.step())
+        self.assertIsNone(self.controller.resume_after)
+        self.assertEqual(self.controller.poll_interval(), 30)
+
+    def test_deferred_loading_does_not_consume_the_navigation_retry_window(self):
+        from unittest.mock import Mock
+        opened = Mock(side_effect=[None, True])
+        self.controller.open_thread = opened
+        with patch.object(self.desktop, 'snapshot', side_effect=ThreadUnavailable):
+            self.assertTrue(self.controller.step())
+            self.controller.clock = lambda: 1030
+            self.assertTrue(self.controller.step())
+        self.assertEqual(opened.call_count, 2)
+        self.assertEqual(self.controller.poll_interval(), 1)
+
+    def test_initial_quota_timeout_cannot_open_or_spend_a_resume(self):
+        from unittest.mock import Mock
+        connect, opened = Mock(), Mock()
+        self.controller.desktop_factory = connect
+        self.controller.open_thread = opened
+        with patch.object(self.controller, 'quota_reader', side_effect=TimeoutError):
+            self.assertTrue(self.controller.step())
+        connect.assert_not_called()
+        opened.assert_not_called()
+        self.assertEqual(self.store.get(THREAD)['status'], 'waiting_quota')
+        self.assertEqual(self.store.count(THREAD), 0)
 
     def test_disconnection_does_not_forget_waiting_fingerprint(self):
         self.quota = quota(100); self.controller.step()
@@ -865,7 +1019,7 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(self.desktop.calls)
 
     def test_reconnect_navigation_is_selected_throttled_and_cancellable(self):
-        opened = []; self.controller.open_thread = opened.append
+        opened = []; self.controller.open_thread = lambda target: opened.append(target) or True
         with patch.object(self.desktop, 'snapshot', side_effect=ThreadUnavailable):
             for _ in range(5):
                 self.assertTrue(self.controller.step())
@@ -879,7 +1033,7 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(self.desktop.calls)
 
     def test_app_transport_loss_can_reopen_only_the_selected_task(self):
-        opened = []; self.controller.open_thread = opened.append
+        opened = []; self.controller.open_thread = lambda target: opened.append(target) or True
         with patch.object(self.desktop, 'snapshot', side_effect=FileNotFoundError):
             self.assertTrue(self.controller.step())
             self.assertTrue(self.controller.step())

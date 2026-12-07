@@ -233,7 +233,10 @@ class AppToolsDesktop:
                                            if turn.get('status') == 'failed' else None)}
 
     def load_selected(self, thread_id, enabled):
-        """Restore only an enrolled unloaded chat; navigation never authorizes a send."""
+        """Restore only an enrolled unloaded chat; navigation never authorizes a send.
+
+        True confirms navigation, None keeps waiting, and False rejects the task.
+        """
         thread_id = str(uuid.UUID(thread_id))
         thread, turn = self._read_thread(thread_id)
         guards = self._guards(thread_id)
@@ -245,10 +248,13 @@ class AppToolsDesktop:
             quota = self._structured_failure(thread_id, turn['id'])
             if quota is not True:
                 return False if quota is False else None
-        elif status != 'inProgress' and not (status == 'completed' and guards['goal'] == 'active'):
+        elif status == 'inProgress' or (status == 'completed' and guards['goal'] == 'active'):
+            return None  # Healthy work needs no foreground navigation merely to watch quota.
+        else:
             return False
         if thread['status'].get('type') == 'notLoaded' and enabled():
             self._tool('navigate_to_codex_page', thread_id, {'threadId': thread_id})
+            return True
         return None
 
     @staticmethod

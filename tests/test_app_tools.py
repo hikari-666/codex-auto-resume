@@ -248,6 +248,13 @@ class AppToolsGuardTests(unittest.TestCase):
         self.assertEqual(result['connection'], 'waiting')
         self.assertNotIn('通道不可用', result['reason'])
 
+    def test_healthy_unloaded_work_does_not_navigate_to_read_quota(self):
+        self.desk._read_thread = Mock(return_value=(
+            {'status': {'type': 'notLoaded'}}, {'id': TURN, 'status': 'inProgress'}))
+        self.desk._tool = Mock()
+        self.assertIsNone(self.desk.load_selected(THREAD, lambda: True))
+        self.desk._tool.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

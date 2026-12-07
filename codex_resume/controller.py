@@ -16,6 +16,8 @@ class Controller:
         self.desktop_factory, self.quota_reader = desktop_factory, quota_reader
         self.limit_id, self.clock = limit_id, clock
         self.next_quota_check = 0
+        self.quota_ready = None
+        self.quota_reason = ''
         self.resume_after = None
         self.waiting_baseline = None
         self.failures = 0
@@ -30,8 +32,16 @@ class Controller:
             return False
         if self.store.uncertain(self.thread_id):
             return self.end('uncertain', '存在未确认的发送；请在 App 检查，禁止自动重发')
-        stage = 'app'
+        stage = 'quota'
+        quota_result = None
         try:
+            if self.quota_ready is None or (self.next_quota_check and self.clock() >= self.next_quota_check):
+                quota_result = self._read_quota()
+                if not quota_result[0]:
+                    if quota_result[1] is None:
+                        return self.end('blocked', quota_result[2])
+                    self.store.update(self.thread_id, 'waiting_quota', quota_result[2], only_enabled=True)
+            stage = 'app'
             with self.desktop_factory() as desktop:
                 state = desktop.snapshot(self.thread_id)
                 policy = getattr(desktop, 'decide', decide)
@@ -58,22 +68,15 @@ class Controller:
                 if self.store.count(self.thread_id) >= watch['max_resumes']:
                     return self.end('budget', '已达到本次开启的自动续跑次数上限')
                 if self.clock() < self.next_quota_check:
-                    self.store.update(self.thread_id, 'waiting_quota', '等待额度重置；期间仍检查任务是否被停止', only_enabled=True)
+                    self.store.update(self.thread_id, 'waiting_quota', self.quota_reason, only_enabled=True)
                     return True
                 stage = 'quota'
-                ready, next_check, reason = quota_status(self.quota_reader(), self.clock(), self.limit_id,
-                                                         stale_count=self._stale_count)
+                ready, next_check, reason = quota_result or self._read_quota()
                 self.failures = 0
                 if not ready:
                     self.resume_after = None
                     if next_check is None:
                         return self.end('blocked', reason)
-                    # Track consecutive stale results to detect persistent clock skew.
-                    if '已过期' in reason:
-                        self._stale_count += 1
-                    else:
-                        self._stale_count = 0
-                    self.next_quota_check = next_check
                     self.store.update(self.thread_id, 'waiting_quota', reason, only_enabled=True)
                     return True
                 if self.resume_after is None:
@@ -108,20 +111,50 @@ class Controller:
                 self.store.update(self.thread_id, 'resumed', 'App 已确认启动下一轮；继续观察结果', only_enabled=True)
                 return True
         except (ConnectionUnavailable, ConnectionError, FileNotFoundError, TimeoutError, socket.timeout) as exc:
-            self.resume_after = None
+            if stage != 'app':
+                self.resume_after = None
             # Keep the explicit enrollment through temporary disconnections and
             # sleeps. Never use persisted history to authorize a send.
             # A selected task may lose its owner because the App was closed, not
             # only because its page was unloaded.  The callback performs a fresh
             # read-only eligibility check before opening the exact original UUID.
+            if stage == 'app' and self.quota_ready is False:
+                self.store.update(self.thread_id, 'waiting_quota', self.quota_reason, only_enabled=True)
+                return True
             if stage == 'app' and self.open_thread and self.clock() >= self.next_open:
-                self.next_open = self.clock() + 300
+                try:
+                    ready, next_check, reason = quota_result or self._read_quota()
+                except Exception:
+                    self.resume_after = None
+                    self.store.update(self.thread_id, 'waiting_quota',
+                                      '后台额度查询暂不可用；读取成功前不打开聊天或发送消息', only_enabled=True)
+                    return True
+                if not ready:
+                    if next_check is None:
+                        return self.end('blocked', reason)
+                    self.store.update(self.thread_id, 'waiting_quota', reason, only_enabled=True)
+                    return True
+                if self.resume_after is None:
+                    self.resume_after = self.clock() + RESUME_DELAY
+                if self.clock() < self.resume_after:
+                    self.store.update(self.thread_id, 'waiting_resume',
+                                      '额度已恢复，等待 15 秒后重新核验并续跑', only_enabled=True)
+                    return True
                 if self.store.get(self.thread_id)['enabled']:
                     try:
-                        if self.open_thread(self.thread_id) is False:
+                        opened = self.open_thread(self.thread_id)
+                        if opened is False:
                             return self.end('stopped', '所选对话已结束、归档或不再符合托管条件；未自动打开或发送消息')
+                        if opened is True:
+                            self.next_open = self.clock() + 300
+                        else:
+                            self.resume_after = None
                     except Exception:
+                        self.next_open = self.clock() + 300
+                        self.resume_after = None
                         pass  # Navigation failure is not delivery uncertainty.
+            if self.resume_after is not None and self.clock() > self.resume_after + 30:
+                self.resume_after = None
             status = 'waiting_connection' if stage == 'app' else 'waiting_quota'
             reason = ('托管已保留，等待 App 重新连接；连接恢复并重新核验前不会发送消息'
                       if stage == 'app' else '托管已保留，等待重新读取额度；不会按时间直接续跑')
@@ -134,6 +167,18 @@ class Controller:
                 return self.end('blocked', '连续三次无法安全读取 App 或额度；请检查 App、登录、网络与版本')
             self.store.update(self.thread_id, 'retrying', '暂时无法读取状态；不续跑，稍后重查', only_enabled=True)
             return True
+
+    def _read_quota(self):
+        result = quota_status(self.quota_reader(), self.clock(), self.limit_id,
+                              stale_count=self._stale_count)
+        ready, next_check, reason = result
+        self.quota_ready, self.quota_reason = ready, reason
+        self.next_quota_check = 0 if ready else (next_check or 0)
+        if not ready:
+            self.resume_after = None
+            # Track consecutive stale results to detect persistent clock skew.
+            self._stale_count = self._stale_count + 1 if '已过期' in reason else 0
+        return result
 
     def poll_interval(self):
         if self.resume_after is not None:
