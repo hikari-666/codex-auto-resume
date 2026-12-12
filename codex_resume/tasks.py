@@ -144,6 +144,10 @@ def live_assessment(home, app_path, thread_id, timeout=None):
         desktop = desktop_type(home, app_path, **options)
     else:
         desktop = desktop_type(home, app_path, timeout=timeout, **options)
+    return _assess_desktop(desktop, thread_id)
+
+
+def _assess_desktop(desktop, thread_id):
     with desktop as client:
         state = client.snapshot(thread_id)
         decision = client.decide(state) if isinstance(client, AppToolsDesktop) else decide(state)
@@ -162,21 +166,38 @@ def live_assessment(home, app_path, thread_id, timeout=None):
 
 def inspect_task(home, app_path, thread_id, list_timeout=55, server=None, allow_navigation=True):
     thread_id = str(uuid.UUID(thread_id))
+    transient = (ConnectionUnavailable, ConnectionError, FileNotFoundError, TimeoutError, socket.timeout)
+    # Like the Web check, the native snapshot verifies this exact local UUID's archive
+    # flag and guards. Pin the adapter: legacy IPC alone cannot establish archive state.
+    native_first = (not allow_navigation and server is None and app_tools_available(home, app_path)
+                    and not windows_pipe_present())
+    if native_first:
+        try:
+            result = _assess_desktop(AppToolsDesktop(home, app_path, read_only=True), thread_id)
+            if result is not None:
+                return result
+        except transient:
+            pass
     # Archiving is a user stop signal, even if the last persisted turn was still
     # in progress. Never navigate to or enroll an archived conversation.
     with _reader(server, app_path, home) as reader:
         archived = next((r for r in list_conversations(reader, (True,), timeout=list_timeout) if r['id'] == thread_id), None)
-    if archived:
-        return {'threadId': thread_id, 'title': archived.get('name') or archived.get('preview'),
-                'decision': 'stop', 'canMonitor': False, 'taskState': 'archived',
-                'source': 'history', 'connection': 'not_checked', 'checkedAt': time.time(),
-                'reason': '这个对话已归档，不会加入托管或自动打开'}
-    try:
-        result = live_assessment(home, app_path, thread_id)
-        if result is not None:
-            return result
-    except (ConnectionUnavailable, ConnectionError, FileNotFoundError, TimeoutError, socket.timeout):
-        pass
+        if archived:
+            return {'threadId': thread_id, 'title': archived.get('name') or archived.get('preview'),
+                    'decision': 'stop', 'canMonitor': False, 'taskState': 'archived',
+                    'source': 'history', 'connection': 'not_checked', 'checkedAt': time.time(),
+                    'reason': '这个对话已归档，不会加入托管或自动打开'}
+        if not native_first:
+            try:
+                result = live_assessment(home, app_path, thread_id)
+                if result is not None:
+                    return result
+            except transient:
+                pass
+        if not allow_navigation:
+            result = stored_assessment(read_stored_thread(reader, thread_id), thread_id)
+            return dict(result, connection='waiting', reason=result['reason'] +
+                        '；后台检查不会打开聊天，发送前仍需核验实时状态与额度')
     # A selected thread can be active in the App while the read-only index
     # still reports it as notLoaded and the persisted turn tail is stale.
     # Opening the exact UUID is navigation only; fresh live state is still
@@ -185,14 +206,12 @@ def inspect_task(home, app_path, thread_id, list_timeout=55, server=None, allow_
     navigation_skipped = False
     navigation_requested = False
     try:
-        navigation_skipped = not allow_navigation or open_selected_thread(app_path, thread_id) is False
-    except (ConnectionUnavailable, ConnectionError, FileNotFoundError, TimeoutError, socket.timeout):
+        navigation_skipped = open_selected_thread(app_path, thread_id) is False
+    except transient:
         pass
     else:
         navigation_requested = not navigation_skipped
     if navigation_requested:
-        transient = (ConnectionUnavailable, ConnectionError, FileNotFoundError,
-                     TimeoutError, socket.timeout)
         deadline = time.monotonic() + LIVE_REOPEN_TIMEOUT
         for attempt in range(LIVE_REOPEN_ATTEMPTS):
             remaining = deadline - time.monotonic()
@@ -212,9 +231,6 @@ def inspect_task(home, app_path, thread_id, list_timeout=55, server=None, allow_
                 time.sleep(min(LIVE_REOPEN_RETRY_INTERVAL, remaining))
     with _reader(server, app_path, home) as reader:
         result = stored_assessment(read_stored_thread(reader, thread_id), thread_id)
-    if not allow_navigation:
-        return dict(result, connection='waiting', reason=result['reason'] +
-                    '；后台检查不会打开聊天，发送前仍需核验实时状态与额度')
     if navigation_skipped:
         if app_tools_available(home, app_path):
             return dict(result, connection='waiting', reason=result['reason'] +

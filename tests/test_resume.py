@@ -28,7 +28,7 @@ class SourceLaunchTests(unittest.TestCase):
     def args(self):
         return SimpleNamespace(home=Path('/users/test/.codex'), app=Path('/Applications/ChatGPT.app'),
                                state_dir=Path('/users/test/.codex-auto-resume'), thread=THREAD,
-                               max_resumes=3, limit_id=None)
+                               max_resumes=3, limit_id=None, enrollment_id='test-enrollment')
 
     def test_declared_cli_entry_survives_layout_change(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -1261,6 +1261,104 @@ class TransportTests(unittest.TestCase):
 
 
 class StartupTests(unittest.TestCase):
+    def test_child_acknowledges_own_enrollment_under_lock_before_first_quota_read(self):
+        from codex_resume.__main__ import parser, serve_watch
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(folder)
+            try:
+                ticket = store.arm(THREAD, 1)
+                args = parser().parse_args(['--state-dir', folder, '_watch', THREAD,
+                                            '--enrollment-id', ticket])
+                def quota_probe():
+                    self.assertIsNotNone(store.lock_file)
+                    with sqlite3.connect(Path(folder) / 'state.sqlite3') as db:
+                        row = db.execute('SELECT status,pid,enrollment_id FROM watches').fetchone()
+                    db.close()
+                    self.assertEqual(row, ('starting', os.getpid(), ticket))
+                    self.assertEqual(store.count(THREAD), 0)
+                    return False
+                with patch('codex_resume.__main__.Controller') as controller, \
+                        patch('codex_resume.__main__.output'):
+                    controller.return_value.step.side_effect = quota_probe
+                    serve_watch(args, store)
+                    controller.return_value.step.assert_called_once_with()
+            finally:
+                store.close()
+
+    def test_delayed_startup_cannot_overwrite_cancellation_or_adopt_reopened_watch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(folder)
+            try:
+                old = store.arm(THREAD, 1)
+                store.stop(THREAD)
+                self.assertFalse(store.record_startup(THREAD, old))
+                self.assertEqual(store.get(THREAD)['status'], 'paused')
+                current = store.arm(THREAD, 2)
+                self.assertFalse(store.record_startup(THREAD, old))
+                self.assertFalse(store.record_startup(THREAD, old, failed=True))
+                self.assertIsNone(store.get(THREAD)['pid'])
+                self.assertTrue(store.record_startup(THREAD, current))
+                self.assertFalse(store.record_startup(THREAD, current))
+                self.assertEqual(store.get(THREAD)['max_resumes'], 2)
+            finally:
+                store.close()
+
+    @patch('codex_resume.__main__.check_version')
+    @patch('codex_resume.__main__.inspect_task', return_value={'canMonitor': True})
+    def test_start_returns_on_child_receipt_even_if_quota_is_pending(self, inspect, version):
+        from codex_resume.__main__ import main
+        with tempfile.TemporaryDirectory() as folder:
+            def launch(cmd, **_kwargs):
+                ticket = cmd[cmd.index('--enrollment-id') + 1]
+                child = Store(folder)
+                try:
+                    self.assertTrue(child.record_startup(THREAD, ticket))
+                finally:
+                    child.close()
+                return SimpleNamespace(pid=os.getpid(), poll=lambda: None)
+            with patch('codex_resume.__main__.subprocess.Popen', side_effect=launch), \
+                    patch('codex_resume.__main__.time.sleep', side_effect=AssertionError('blocked on quota')), \
+                    patch('codex_resume.__main__.output') as output:
+                main(['--app', '/fake/codex.exe', '--state-dir', folder, 'start', THREAD])
+            self.assertFalse(inspect.call_args.kwargs['allow_navigation'])
+            result = output.call_args.args[0]
+            self.assertEqual((result['pid'], result['status']), (os.getpid(), 'starting'))
+
+    @patch('codex_resume.__main__.check_version')
+    @patch('codex_resume.__main__.inspect_task', return_value={'canMonitor': True})
+    def test_missing_wrong_or_dead_child_never_reports_success_or_retries(self, inspect, version):
+        from codex_resume.__main__ import main
+        for case in ('pending', 'wrong-pid', 'dead', 'cancelled', 'replaced'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                def launch(cmd, **kwargs):
+                    ledger = Store(folder)
+                    try:
+                        if case == 'wrong-pid':
+                            ledger.update(THREAD, 'watching', 'unrelated process')
+                        if case in ('cancelled', 'replaced'):
+                            ledger.stop(THREAD)
+                        if case == 'replaced':
+                            ledger.arm(THREAD, 3)
+                            ledger.record_startup(THREAD, ledger.get(THREAD)['enrollment_id'])
+                    finally:
+                        ledger.close()
+                    return SimpleNamespace(pid=os.getpid() + int(case == 'wrong-pid'),
+                                           poll=lambda: 1 if case == 'dead' else None)
+                with patch('codex_resume.__main__.subprocess.Popen', side_effect=launch) as spawn, \
+                        patch('codex_resume.__main__.time.monotonic', side_effect=[0, 5]), \
+                        patch('codex_resume.__main__.output') as output:
+                    with self.assertRaises(RuntimeError):
+                        main(['--app', '/fake/codex.exe', '--state-dir', folder, 'start', THREAD])
+                spawn.assert_called_once()
+                output.assert_not_called()
+                ledger = Store(folder)
+                try:
+                    row = ledger.get(THREAD)
+                    self.assertEqual(row['enabled'], int(case not in ('dead', 'cancelled')))
+                    self.assertEqual(ledger.count(THREAD), 0)
+                finally:
+                    ledger.close()
+
     @patch('codex_resume.__main__.platform_name', return_value='windows')
     @patch('codex_resume.__main__.check_version')
     @patch('codex_resume.__main__.inspect_task', return_value={'canMonitor': True})
@@ -1276,7 +1374,7 @@ class StartupTests(unittest.TestCase):
                     child_store.update(THREAD, 'watching', 'synthetic Windows child')
                 finally:
                     child_store.close()
-                return SimpleNamespace(pid=321, poll=lambda: None)
+                return SimpleNamespace(pid=os.getpid(), poll=lambda: None)
             with patch('codex_resume.__main__.subprocess.Popen', side_effect=spawn):
                 main(['--state-dir', directory, 'start', THREAD])
             ledger = Store(directory)

@@ -59,6 +59,35 @@ class PipePresenceTests(unittest.TestCase):
                 self.probe(error)
 
 
+class PackageVersionTests(unittest.TestCase):
+    def test_native_single_package_is_read_fresh_ambiguous_or_invalid_uses_powershell(self):
+        from codex_resume.runtime import windows_package_version, CODEX_PACKAGE_FAMILY
+        def query(family, count, name, size, buffer):
+            self.assertEqual(family, CODEX_PACKAGE_FAMILY)
+            count._obj.value = number
+            size._obj.value = 128
+            if name is None:
+                return 122
+            name._obj.value = full_name
+            return 0
+        with patch('ctypes.WinDLL', create=True) as dll, \
+                patch('codex_resume.runtime.shutil.which', return_value='powershell.exe'), \
+                patch('codex_resume.runtime.subprocess.run',
+                      return_value=Mock(stdout='fallback', returncode=0)) as shell:
+            dll.return_value.GetPackagesByPackageFamily.side_effect = query
+            number = 1
+            for version in ('26.1201.5006.0', '26.1209.2770.0'):
+                full_name = 'OpenAI.Codex_' + version + '_x64__2p2nqsd0c76g0'
+                self.assertEqual(windows_package_version(), version)
+            shell.assert_not_called()
+            for number, full_name in ((2, full_name), (1, 'OpenAI.Codex_1.2.3.4_x64__other'),
+                                      (1, 'OpenAI.Codex_bad_x64__2p2nqsd0c76g0')):
+                self.assertEqual(windows_package_version(), 'fallback')
+            dll.side_effect = OSError()
+            self.assertEqual(windows_package_version(), 'fallback')
+            self.assertEqual(shell.call_count, 4)
+
+
 class ProcessTable:
     """Synthetic Toolhelp32 snapshot; discovery never reads the real machine."""
 

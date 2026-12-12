@@ -389,8 +389,44 @@ test('a new enrollment resets the default budget to one and shows its own counte
   assert.doesNotMatch(h.el('watch-list').textContent,/累计尝试/);
 });
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+test('acknowledged start closes before quota and follows only the same watcher using GET',async()=>{
+  const h=harness();prepareStart(h);
+  h.run('connected=true;globalThis.timers=[];setTimeout=(fn,ms)=>{if(ms<70000)timers.push({fn,ms});}');
+  const request=h.run('startTask({preventDefault(){}})');await tick();
+  assert.equal(h.el('task-dialog').open,true);
+  assert.equal(h.el('start-button').disabled,true);
+  h.pending[0].reply({threadId:A,status:'starting',pid:123});
+  await request;
+  assert.equal(h.el('task-dialog').open,false);
+  assert.equal(h.run('starting'),false);
+  assert.equal(h.run('pendingMutation()'),null);
+  assert.match(h.el('notice').textContent,/后台核验/);
+  const row={thread_id:A,enabled:1,status:'starting',pid:123};
+  h.pending[1].reply([row]);await tick();
+  assert.match(h.el('watch-list').textContent,/后台核验/);
+  assert.equal(h.run('timers[0].ms'),1000);
+  h.run('timers.shift().fn()');await tick();
+  h.pending[2].reply([{...row,pid:456}]);await tick();
+  assert.equal(h.run('timers.length'),0);
+  assert.deepEqual(h.pending.map(p=>[p.options.method,p.url]),[
+    ['POST','/api/start'],['GET','/api/watches'],['GET','/api/watches']]);
+});
+
+test('an in-flight quota refresh cannot delay or overwrite the new watcher list',async()=>{
+  const h=harness();prepareStart(h);h.run('connected=true');
+  const old=h.run('refresh(true)');
+  const request=h.run('startTask({preventDefault(){}})');await tick();
+  h.pending[2].reply({threadId:A,status:'starting',pid:123});await request;
+  assert.equal(h.pending[3].url,'/api/watches');
+  h.pending[3].reply([{thread_id:A,enabled:1,status:'watching',pid:123}]);await tick();
+  const fresh=h.el('watch-list').textContent;
+  assert.match(fresh,/正在执行/);
+  h.pending[0].reply([]);h.pending[1].reply({app:{},ready:false});await old;
+  assert.equal(h.el('watch-list').textContent,fresh);
+});
+
 test('POST success requires matching task and recognized start status',{timeout:2000},async()=>{
-  for(const result of [{threadId:B,status:'watching'},{threadId:A,status:'invented'},{}]) {
+  for(const result of [{threadId:B,status:'watching'},{threadId:A,status:'invented'},{threadId:A,status:'starting'},{}]) {
     const h=harness();prepareStart(h);const request=h.run('startTask({preventDefault(){}})');
     await tick();h.pending[0].reply(result);await request;
     assert.doesNotMatch(h.el('notice').textContent,/任务已提交监控/);

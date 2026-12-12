@@ -22,9 +22,11 @@ let checkGeneration = 0;
 let pickerGeneration = 0;
 let showAllThreads = false;
 let lastWatchRead = 0;
+let watchGeneration = 0;
 let refreshGeneration = 0;
 const MUTATION_KEY = 'relay-unconfirmed-web-action-v1';
 const MUTATION_LOCK = 'relay-web-mutation-v1';
+const START_FOLLOW_MS = [1000, 2000, 4000];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const assessments = new Map();
 const taskStates = {running:'任务执行中', quota_limited:'因额度暂停', needs_attention:'需要你处理',
@@ -96,6 +98,7 @@ async function mutate(action,data) {
     try {
       const result=await api(action,data);
       if(!result || (action==='start' ? result.threadId!==data.threadId || !Object.hasOwn(states,result.status) : result.stopped!==data.threadId)) throw new Error('操作响应与任务或状态不匹配，结果尚未确认。');
+      if(action==='start' && result.status==='starting' && (!Number.isSafeInteger(result.pid) || result.pid<=0)) throw new Error('未确认本次监控进程，请刷新记录。');
       localStorage.removeItem(MUTATION_KEY);
       return result;
     } catch(e) {
@@ -219,23 +222,40 @@ function renderWatches(rows,readStarted=Date.now()) {
     const meta=node('div','watch-meta'); meta.append(node('span','',`本次尝试 ${row.attempts} / ${row.max_resumes}`),node('span','',`状态写入 ${timeLabel(row.updated)}`));
     if (row.process === 'not_running') meta.append(node('span','error','监控进程已退出，请检查后重新开启'));
     main.append(meta);
-    const state=states[row.status] || ['未知状态','warning']; side.append(node('span',`pill ${state[1]}`,state[0]));
+    const state=row.status==='starting' && row.pid && row.process!=='not_running'
+      ? ['托管中 · 后台核验','muted'] : states[row.status] || ['未知状态','warning'];
+    side.append(node('span',`pill ${state[1]}`,state[0]));
     const button=node('button','button secondary',row.enabled ? '停止监控' : '检查任务');
     button.addEventListener('click',()=>row.enabled ? openStop(row) : openChooser(row.thread_id)); side.append(button); card.append(main,side); return card;
   });
   $('watch-list').replaceChildren(...cards);
 }
-async function refresh(forceQuota=false) {
-  if (!connected || reading || document.hidden) return;
-  reading=true; busy($('refresh'),true,'读取中…');
-  const generation=authGeneration, request=++refreshGeneration, readStarted=Date.now();
-  const current=()=>generation===authGeneration && request===refreshGeneration;
-  const jobs = [api('watches').then(rows=>{if(current())renderWatches(rows,readStarted);}).catch(e=>{
+async function refreshWatches(start=null, attempt=0) {
+  if(!connected || document.hidden) return;
+  const generation=authGeneration, request=++watchGeneration, readStarted=Date.now();
+  const current=()=>generation===authGeneration && request===watchGeneration;
+  try {
+    const rows=await api('watches');
+    if(!current()) return;
+    renderWatches(rows,readStarted);
+    // Follow startup on the local ledger only. Never resubmit a mutation or poll quota here.
+    if(start && attempt<START_FOLLOW_MS.length && rows.some(r=>r.thread_id===start.threadId &&
+        r.pid===start.pid && r.enabled && r.status==='starting' && r.process!=='not_running')) {
+      setTimeout(()=>{ if(current()) refreshWatches(start,attempt+1); },START_FOLLOW_MS[attempt]);
+    }
+  } catch(e) {
     if(!current()) return;
     $('watch-error').textContent=`读取失败：${e.message}`;
     $('watch-updated').textContent='以下是上次读取的记录，不能代表当前状态。';
     for(const button of $('watch-list').querySelectorAll('button')) button.disabled=true;
-  })];
+  }
+}
+async function refresh(forceQuota=false) {
+  if (!connected || reading || document.hidden) return;
+  reading=true; busy($('refresh'),true,'读取中…');
+  const generation=authGeneration, request=++refreshGeneration;
+  const current=()=>generation===authGeneration && request===refreshGeneration;
+  const jobs = [refreshWatches()];
   // A background tab should not read the account endpoint every minute; the
   // countdown is client-side, and an explicit refresh always forces a read.
   if(forceQuota || Date.now()-lastQuotaFetch>300000) {
@@ -256,7 +276,7 @@ async function login(event) {
     const readStarted=Date.now();
     const rows=await api('watches'); if(generation!==authGeneration)return;
     connectedUI(true); $('token').value=''; renderWatches(rows,readStarted); notice('');
-    await Promise.allSettled([refresh(true), loadThreads().then(async()=>{if(generation!==authGeneration)return;const started=Date.now();const watches=await api('watches');if(generation===authGeneration)renderWatches(watches,started);})]);
+    await Promise.allSettled([refresh(true), loadThreads().then(()=>{if(generation===authGeneration) return refreshWatches();})]);
   } catch(e) { if(generation===authGeneration){$('login-error').textContent=e.message; connectedUI(false);} }
   finally { if(generation===authGeneration)busy(button,false,'连接'); }
 }
@@ -387,7 +407,9 @@ async function startTask(event) {
   if($('limit-id').value.trim()) data.limitId=$('limit-id').value.trim();
   try {
     const result=await mutate('start',data); if(generation!==authGeneration)return; $('task-dialog').close();
-    notice(`任务已提交监控，当前状态：${(states[result.status]||['待确认'])[0]}。请以下方监控记录为准。`); await refresh();
+    notice(result.status==='starting' ? '监控进程已启动，额度和任务状态将在后台核验。请以下方监控记录为准。'
+      : `任务已提交监控，当前状态：${states[result.status][0]}。请以下方监控记录为准。`);
+    refreshWatches(result.status==='starting' ? result : null);
   } catch(e) {
     if(generation!==authGeneration)return;
     $('action-error').textContent=e.message;
@@ -401,7 +423,7 @@ async function stopTask() {
   if(!selectedStop) return;
   const generation=authGeneration, target=selectedStop;
   busy($('confirm-stop'),true,'正在停止…');
-  try { await mutate('stop',{threadId:target}); if(generation!==authGeneration)return; $('stop-dialog').close(); notice('已停止后续自动续跑。正在执行的 Codex 任务不受影响。'); await refresh(); }
+  try { await mutate('stop',{threadId:target}); if(generation!==authGeneration)return; $('stop-dialog').close(); notice('已停止后续自动续跑。正在执行的 Codex 任务不受影响。'); await refreshWatches(); }
   catch(e) { if(generation===authGeneration){$('stop-error').textContent=e.message;notice('停止结果需检查。请刷新记录并人工核对；不会自动重试。',true);} }
   finally { busy($('confirm-stop'),false,'停止监控');renderMutation(); }
 }

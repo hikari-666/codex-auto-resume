@@ -374,8 +374,41 @@ def _process_api():
     return kernel32, PROCESSENTRY32W
 
 
+def _registered_package_version():
+    """Fast path for a single current-user main package, never a cached version."""
+    import ctypes
+    import re
+    from ctypes import wintypes
+    query = ctypes.WinDLL('kernel32').GetPackagesByPackageFamily
+    uint_ptr = ctypes.POINTER(wintypes.UINT)
+    query.argtypes = (wintypes.LPCWSTR, uint_ptr, ctypes.POINTER(wintypes.LPWSTR),
+                      uint_ptr, wintypes.LPWSTR)
+    query.restype = wintypes.LONG
+    count, size = wintypes.UINT(), wintypes.UINT()
+    byref = ctypes.byref
+    # ERROR_INSUFFICIENT_BUFFER supplies the exact size, in wide characters.
+    if (query(CODEX_PACKAGE_FAMILY, byref(count), None, byref(size), None) != 122
+            or count.value != 1 or not 0 < size.value <= 512):
+        return None
+    name = wintypes.LPWSTR()
+    buffer = ctypes.create_unicode_buffer(size.value)
+    if query(CODEX_PACKAGE_FAMILY, byref(count), byref(name), byref(size), buffer) or count.value != 1:
+        return None
+    parts = (name.value or '').lower().split('_')
+    if (len(parts) == 5 and parts[0] + '_' + parts[4] == CODEX_PACKAGE_FAMILY
+            and parts[2] and not parts[3] and re.fullmatch(r'[0-9]+(?:\.[0-9]+){3}', parts[1])):
+        return parts[1]
+    return None
+
+
 def windows_package_version():
     """Read the current user's Store/MSIX package version without changing it."""
+    try:
+        version = _registered_package_version()
+        if version:
+            return version
+    except (AttributeError, OSError):
+        pass  # Unsupported API: keep the original PowerShell check.
     shell = shutil.which('powershell.exe') or shutil.which('pwsh.exe')
     if not shell:
         raise RuntimeError('未找到 PowerShell，无法核验 Windows Codex App 版本')

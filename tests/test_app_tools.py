@@ -47,6 +47,50 @@ class AppToolsGuardTests(unittest.TestCase):
         (self.home / '.codex-global-state.json').write_text(
             json.dumps({'queued-follow-ups': {}}), encoding='utf-8')
 
+    def test_native_start_preflight_reads_exact_guards_without_listing_archives(self):
+        from codex_resume.tasks import inspect_task
+        def read(client, tid):
+            self.assertTrue(client.read_only)
+            self.assertEqual(tid, THREAD)
+            return ({'cwd': 'C:/work', 'status': {'type': 'active', 'activeFlags': []}},
+                    {'id': TURN, 'status': 'inProgress'})
+        with patch('codex_resume.tasks.app_tools_available', return_value=True), \
+                patch('codex_resume.tasks.windows_pipe_present', return_value=False), \
+                patch.object(AppToolsDesktop, '__enter__', lambda client: client), \
+                patch.object(AppToolsDesktop, '_read_thread', read), \
+                patch('codex_resume.tasks.ReadOnlyServer', side_effect=AssertionError('bulk query')), \
+                patch('codex_resume.tasks.open_selected_thread', side_effect=AssertionError('navigation')):
+            def check():
+                return inspect_task(self.home, Path('/app'), THREAD, allow_navigation=False)
+            self.assertTrue(check()['canMonitor'])
+            with closing(sqlite3.connect(self.home / 'state_5.sqlite')) as db, db:
+                db.execute('UPDATE threads SET archived=1')
+            self.assertEqual(check()['taskState'], 'archived')
+            self.assertFalse(check()['canMonitor'])
+            with closing(sqlite3.connect(self.home / 'state_5.sqlite')) as db, db:
+                db.execute('DELETE FROM threads')
+            with self.assertRaises(AppError):
+                check()
+
+    def test_unloaded_native_preflight_reuses_one_history_reader_and_checks_archives(self):
+        from codex_resume.tasks import inspect_task
+        with patch('codex_resume.tasks.app_tools_available', return_value=True), \
+                patch('codex_resume.tasks.windows_pipe_present', return_value=False), \
+                patch.object(AppToolsDesktop, '__enter__', lambda client: client), \
+                patch.object(AppToolsDesktop, 'snapshot', return_value=state('notLoaded')), \
+                patch('codex_resume.tasks.ReadOnlyServer') as server, \
+                patch('codex_resume.tasks.open_selected_thread') as navigate:
+            query = server.return_value.__enter__.return_value.query
+            saved = {'id': THREAD, 'ephemeral': False, 'turns': [{'id': TURN, 'status': 'inProgress'}]}
+            query.side_effect = [{'data': [], 'nextCursor': None}, {'thread': saved}, {'thread': saved},
+                                 {'data': [{'id': THREAD}], 'nextCursor': None}]
+            result = inspect_task(self.home, Path('/app'), THREAD, allow_navigation=False)
+            self.assertEqual((result['source'], result['canMonitor']), ('history', True))
+            server.assert_called_once()
+            result = inspect_task(self.home, Path('/app'), THREAD, allow_navigation=False)
+            self.assertEqual(result['taskState'], 'archived')
+            navigate.assert_not_called()
+
     def test_quota_failure_requires_live_identity_and_all_readable_guards(self):
         self.desk._read_thread = Mock(return_value=(
             {'id': THREAD, 'kind': 'codex', 'hostId': 'local', 'cwd': 'C:/work',

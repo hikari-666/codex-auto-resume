@@ -1,5 +1,6 @@
 """Per-enrollment budgets must retain historical delivery and uncertainty guards."""
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -102,7 +103,7 @@ class EnrollmentBudgetTests(unittest.TestCase):
                     ledger.update(THREAD, 'watching', 'simulated child ready')
                 finally:
                     ledger.close()
-                return Mock(pid=123, poll=Mock(return_value=None))
+                return Mock(pid=os.getpid(), poll=Mock(return_value=None))
             with patch('codex_resume.__main__.subprocess.Popen', side_effect=launch) as spawn:
                 main(['--app', '/fake/codex.exe', '--state-dir', folder, 'start', THREAD])
             spawn.assert_called_once()

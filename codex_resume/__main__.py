@@ -56,6 +56,7 @@ def parser():
         item.add_argument('--limit-id', default=None, help='多个额度桶时显式选择；单 codex 桶自动识别')
         if name == '_watch':
             item.add_argument('--lock-fd', type=int, default=None, help=argparse.SUPPRESS)
+            item.add_argument('--enrollment-id', type=identifier, help=argparse.SUPPRESS)
     return p
 
 
@@ -63,7 +64,7 @@ def output(value):
     print(json.dumps(value, ensure_ascii=False, indent=2), flush=True)
 
 
-def watch_process_spec(args, lock_fd=None):
+def watch_process_spec(args, lock_fd=None, enrollment_id=None):
     """Build an independent watcher command for the source checkout."""
     cmd = [sys.executable, '-m', 'codex_resume', '--home', str(args.home)]
     if args.app is not None:
@@ -72,6 +73,8 @@ def watch_process_spec(args, lock_fd=None):
                     '--max-resumes', str(args.max_resumes)]
     if lock_fd is not None:
         cmd += ['--lock-fd', str(lock_fd)]
+    if enrollment_id is not None:
+        cmd += ['--enrollment-id', enrollment_id]
     if args.limit_id:
         cmd += ['--limit-id', args.limit_id]
     return cmd, Path(__file__).resolve().parent.parent, None
@@ -203,6 +206,9 @@ def serve_watch(args, store):
     controller = Controller(args.thread, store, connect_desktop, read_quota, args.limit_id,
                             open_thread=load_original,
                             notify=lambda status, reason: notify_user(args.thread, status, reason))
+    # Acknowledge the lock, not quota readiness. A late child must not adopt a re-enrollment.
+    if not store.record_startup(args.thread, args.enrollment_id):
+        return
     previous = None
     while controller.step():
         state = store.get(args.thread)
@@ -314,7 +320,7 @@ def main(argv=None):
             current = store.get(args.thread)
             if current and current['enabled']:
                 raise RuntimeError('该任务已有一个监控进程或待确认的启动记录')
-            store.arm(args.thread, args.max_resumes)
+            enrollment_id = store.arm(args.thread, args.max_resumes)
             # Keep the same flock held across process creation. The child adopts
             # this descriptor; closing only the parent's copy cannot unlock it.
             windows = platform_name() == 'windows'
@@ -322,7 +328,7 @@ def main(argv=None):
             log = args.state_dir / (args.thread + '.log')
             if auto_discover:
                 args.app = None
-            cmd, child_cwd, child_env = watch_process_spec(args, lock_fd)
+            cmd, child_cwd, child_env = watch_process_spec(args, lock_fd, enrollment_id)
             try:
                 if log.is_symlink():
                     raise RuntimeError('拒绝使用符号链接日志文件')
@@ -344,21 +350,24 @@ def main(argv=None):
                     # released. The enabled ledger row blocks a competing start.
                     store.release_lock()
             except Exception:
-                store.update(args.thread, 'blocked', '后台进程启动失败；未启用托管', True,
-                             only_enabled=True)
+                store.record_startup(args.thread, enrollment_id, failed=True)
                 raise
             # Verify child liveness and its first ledger update, rather than claim launch from Popen alone.
-            for _ in range(40):
+            deadline = time.monotonic() + 4
+            while True:
                 state = store.get(args.thread)
-                if state['status'] != 'starting' or child.poll() is not None:
+                if not state or not state['enabled'] or state['enrollment_id'] != enrollment_id:
+                    raise RuntimeError('本次托管已停止或被替换，请查看监控记录')
+                if child.poll() is not None:
+                    store.record_startup(args.thread, enrollment_id, failed=True)
+                    raise RuntimeError('后台监控已停止，请用 status 查看原因')
+                if state['pid'] == child.pid:
                     break
-                time.sleep(0.1)
-            if child.poll() is not None:
-                if store.get(args.thread)['status'] == 'starting':
-                    store.update(args.thread, 'blocked', '后台进程启动失败', True, only_enabled=True)
-                raise RuntimeError('后台监控已停止，请用 status 查看原因')
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('尚未确认后台进程接管；请刷新监控记录，不要重复开启')
+                time.sleep(0.025)
             output({'threadId': args.thread, 'pid': child.pid, 'log': str(log),
-                    'status': store.get(args.thread)['status'],
+                    'status': state['status'],
                     'note': '仅所选任务；不会自动批准操作。App 必须保持打开。'})
     finally:
         store.close()

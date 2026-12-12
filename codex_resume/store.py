@@ -100,6 +100,7 @@ class Store:
         self.lock_file = f
 
     def arm(self, thread_id, maximum):
+        enrollment_id = str(uuid.uuid4())
         with self.db:
             self.db.execute('''INSERT INTO watches
                 (thread_id,enabled,max_resumes,status,reason,pid,updated,enrollment_id)
@@ -107,7 +108,20 @@ class Store:
                 ON CONFLICT(thread_id) DO UPDATE SET enabled=1,max_resumes=excluded.max_resumes,
                 status='starting',reason='等待启动',pid=NULL,updated=excluded.updated,
                 enrollment_id=excluded.enrollment_id''',
-                (thread_id, maximum, time.time(), str(uuid.uuid4())))
+                (thread_id, maximum, time.time(), enrollment_id))
+        return enrollment_id
+
+    def record_startup(self, thread_id, enrollment_id, *, failed=False):
+        """Bind a lock-owning child's receipt or a launch failure to this start only."""
+        status = 'blocked' if failed else 'starting'
+        reason = '后台进程启动失败；未启用托管' if failed else '监控进程已启动，正在后台核验额度和任务状态'
+        with self.db:
+            result = self.db.execute('''UPDATE watches SET status=?,reason=?,pid=?,updated=?,enabled=?
+                WHERE thread_id=? AND enrollment_id=? AND enabled=1 AND status='starting'
+                AND (pid IS NULL OR ?=1)''',
+                (status, reason, None if failed else os.getpid(), time.time(), int(not failed),
+                 thread_id, enrollment_id, int(failed)))
+        return result.rowcount == 1
 
     def get(self, thread_id):
         row = self.db.execute('SELECT * FROM watches WHERE thread_id=?', (thread_id,)).fetchone()
