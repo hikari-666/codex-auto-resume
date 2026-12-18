@@ -1,5 +1,31 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
+const THEME_KEY = 'relay-display-theme-v1';
+function configureTheme() {
+  const selector = $('theme-select');
+  if (!selector) return;
+  const system = window.matchMedia?.('(prefers-color-scheme: dark)');
+  const valid = value => ['light', 'dark'].includes(value) ? value : 'system';
+  const load = () => { try { return valid(localStorage.getItem(THEME_KEY)); } catch { return 'system'; } };
+  let preference = load();
+  function render() {
+    const dark = preference === 'dark' || (preference === 'system' && system?.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    $('browser-theme').setAttribute('content', dark ? '#182528' : '#12695c');
+    selector.value = preference;
+  }
+  selector.addEventListener('change', () => {
+    preference = valid(selector.value);
+    render();
+    try { localStorage.setItem(THEME_KEY, preference); } catch {}
+  });
+  system?.addEventListener?.('change', render);
+  window.addEventListener('storage', event => {
+    if (event.key === THEME_KEY || event.key === null) { preference = load(); render(); }
+  });
+  render();
+}
+configureTheme();
 let token = sessionStorage.getItem('relay-token') || '';
 const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.has('token')) {

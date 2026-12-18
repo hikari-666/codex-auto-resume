@@ -27,6 +27,7 @@ This repository uses `e5cc1a8` (upstream v0.3.6) as its base. The local customiz
 | Faster lists and live checks | Read display metadata through the official index; check one native App chat independently of the list connection | `codex_resume/tasks.py`, `web.py` |
 | Dashboard after Windows login | The existing local scheduled task starts the Web service without a console window; no conversation is automatically enrolled | [Windows source references](examples/windows/README.md) |
 | Desktop entry and automatic connection | Validate a running service and open the browser directly; retain the PowerShell startup fallback without a console window | `examples/windows/web-control.ps1`, `web-open.vbs` |
+| Dashboard theme | Use the top-bar theme picker to follow the system or select Light or Dark. The preference stays in this browser and does not change Codex settings. | Dashboard |
 | Matching desktop icon | Use the upstream dashboard icon style for the desktop entry | [ICO asset](docs/assets/relay.ico) |
 
 Windows examples preserve the existing local scripts with sanitized paths. They contain no installer or task registration. Private task definitions, shortcut files, and runtime data are excluded. See the [script notes and limitations](examples/windows/README.md).

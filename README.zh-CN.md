@@ -25,6 +25,7 @@
 | 列表与实时检查提速 | 展示列表使用官方索引接口；新版 App 的单任务检查独立读取实时状态，避免等待列表连接 | `codex_resume/tasks.py`、`web.py` |
 | 登录后启动控制台 | 现用 Windows 登录任务以无控制台脚本启动 Web 服务；不会自动选择聊天 | [Windows 脚本参考](examples/windows/README.md) |
 | 桌面入口和自动连接 | 已有服务时验证凭据后直接打开页面；未运行时沿用原无窗口 PowerShell 启动流程 | `examples/windows/web-control.ps1`、`web-open.vbs` |
+| 控制台深色模式 | 顶栏「主题」可选跟随系统、浅色或深色。选择只保存在当前浏览器，不改 Codex 或 Windows 的设置。 | Web 控制台 |
 | 统一桌面图标 | 桌面入口沿用上游控制台图标样式 | [ICO 素材](docs/assets/relay.ico) |
 
 Windows 示例来自现用脚本，只脱敏和调整了路径；用于对照，没有安装或修改计划任务的脚本。私有的任务配置、快捷方式文件和运行数据没有入库。详见 [脚本说明与运行边界](examples/windows/README.md)。
