@@ -532,6 +532,19 @@ test('delayed unlock rechecks connection and withdrawn consent before removing i
   }
 });
 
+test('dashboard markup keeps control IDs unique and resolves local SVG and navigation targets',()=>{
+  // The mock DOM creates missing controls on demand. Check the actual page too.
+  const read=name=>fs.readFileSync(path.join(__dirname,'../codex_resume/static',name),'utf8');
+  const html=read('index.html'), ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
+  const targets=new Set(ids);
+  assert.equal(targets.size,ids.length);
+  for(const [,id] of read('app.js').matchAll(/\$\('([\w-]+)'\)/g)) assert.ok(targets.has(id),id);
+  for(const [,id] of (html+read('style.css')).matchAll(/(?:href="|url\(["']?)#([\w-]+)/g))
+    assert.ok(targets.has(id),id);
+  for(const window of ['primary','secondary']) for(const field of ['percent','bar','reset','clock'])
+    assert.ok(targets.has(window+'-'+field),window+'-'+field);
+});
+
 test('theme follows the system, while a manual choice survives reload and ignores system changes',()=>{
   const h=harness({prefersDark:true}), choice=h.el('theme-select');
   assert.equal(choice.value,'system'); assert.equal(h.root.dataset.theme,'dark');

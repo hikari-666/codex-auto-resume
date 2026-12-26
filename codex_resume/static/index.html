@@ -9,24 +9,58 @@
 </head>
 <body>
 <a class="skip" href="#main">跳到主要内容</a>
-<div class="shell">
-  <aside class="sidebar">
+<svg class="tide" viewBox="0 0 1440 760" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="spectrum" x1="0" y1=".5" x2="1" y2=".5">
+      <stop stop-color="#16babc"/><stop offset=".36" stop-color="#3ae6c8"/>
+      <stop offset=".65" stop-color="#28bbf6"/><stop offset="1" stop-color="#9569fa"/>
+    </linearGradient>
+    <linearGradient id="silk" x1=".44" y1=".08" x2=".65" y2=".9">
+      <stop stop-color="#fff" stop-opacity=".96"/><stop offset=".084" stop-color="#dbffff" stop-opacity=".1"/>
+      <stop offset=".53" stop-color="#394dfb" stop-opacity=".4"/><stop offset=".74" stop-color="#fff" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glint" cx=".64" cy=".27" r=".36">
+      <stop stop-color="#e5fffd" stop-opacity=".88"/><stop offset=".36" stop-color="#86faf9" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#5ba7ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="crest" x1=".5" y1="0" x2=".5" y2="1">
+      <stop stop-color="#faffff"/><stop offset=".15" stop-color="#c0f9ff" stop-opacity=".04"/>
+      <stop offset=".65" stop-color="#6a76ff" stop-opacity=".32"/><stop offset="1" stop-color="#00e5b1" stop-opacity="0"/>
+    </linearGradient>
+    <path id="ribbon" d="M-40 272C275 512 464 540 795 231S1189 213 1480 80V338C1190 509 1091 38 758 363S113 696-40 487Z"/>
+    <filter id="refraction" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".012 .018" numOctaves="2" seed="8" result="ripples"/>
+      <feDisplacementMap in="SourceGraphic" in2="ripples" scale="32" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+  <use href="#ribbon" fill="url(#spectrum)" opacity=".85"/>
+  <use href="#ribbon" fill="url(#silk)"/>
+  <use href="#ribbon" fill="url(#glint)"/>
+  <path d="M-40 272C275 512 464 540 795 231S1189 213 1480 80" fill="none" stroke="white" stroke-opacity=".9" stroke-width="2"/>
+  <path d="M-40 258C240 515 466 557 786 226S1189 217 1480 43" fill="none" stroke="white" stroke-opacity=".55"/>
+  <path d="M385 498C842 509 707 100 1082 202S1318 93 1480-29V740H-40V516Z" fill="url(#crest)"/>
+  <path d="M-30 535C550 798 630 245 916 226S1315 564 1480 195L1480 760H-30Z" fill="url(#crest)" opacity=".72"/>
+  <path d="M-30 535C550 798 630 245 916 226S1315 564 1480 195" stroke="#efffff" stroke-opacity=".54" stroke-width="2" fill="none"/>
+  <path d="M385 498C842 509 707 100 1082 202S1318 93 1480-29" stroke="#fff" stroke-opacity=".7" stroke-width="1.5" fill="none"/>
+</svg>
+<div class="shell" id="overview">
+  <header class="topbar glass">
     <a class="brand" href="#overview" aria-label="续航首页"><img src="/icon.svg" width="38" height="38" alt=""><span>续航<small>CODEX RELAY</small></span></a>
-    <p class="side-caption">让长任务接着走</p>
     <nav aria-label="主导航">
       <a href="#overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>控制台</a>
       <a href="#tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>监控任务 <span id="nav-count" class="count">0</span></a>
     </nav>
-    <div class="side-bottom"><span class="pill">本地源码版</span><p>工作留在 Codex App。<br>续航只负责等待与继续。</p><small id="version">App 版本待检查</small></div>
-  </aside>
-  <main id="main">
-    <header class="topbar">
-      <span>本机工作站 <span class="slash">/</span> 续跑管理</span>
-      <div class="topbar-tools"><label class="theme-control" for="theme-select">主题 <select id="theme-select"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><span class="connection-state" id="connection-state">尚未连接</span></div>
-    </header>
-    <section id="overview" class="overview">
-      <div class="page-heading"><div><p class="eyebrow">WORK CONTINUES</p><h1>把等待，交给续航。</h1><p class="subtitle">额度自然恢复后，在原任务里接着做。</p></div><button class="button secondary" id="refresh" disabled>刷新状态</button></div>
-      <section id="login-panel" class="login-panel" aria-labelledby="login-heading">
+    <div class="topbar-tools"><label class="theme-control" for="theme-select"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></svg><span>主题</span><select id="theme-select"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><span class="connection-state" id="connection-state">尚未连接</span></div>
+  </header>
+  <main id="main" class="overview">
+      <div class="page-heading">
+        <div><p class="eyebrow">WORK CONTINUES</p><h1>把等待，交给<span>续航</span>。</h1><p class="subtitle">额度自然恢复后，在原任务里接着做。</p></div>
+        <div class="jewel" aria-hidden="true">
+          <svg viewBox="0 0 80 80"><rect x="15" y="17" width="12" height="46" rx="5"/><path d="M40 21Q35 18 35 24V56Q35 62 40 59L65 44Q71 40 65 36Z"/></svg>
+        </div>
+      </div>
+      <section id="login-panel" class="login-panel glass" aria-labelledby="login-heading">
         <div><span class="pill">先连接本机服务</span><h2 id="login-heading">你的任务，只由你控制。</h2><p>输入启动服务时显示的连接凭据。凭据只保留在当前标签页，服务重启后需要重新连接。</p></div>
         <form id="login-form"><label for="token">连接凭据</label><div class="input-row"><input id="token" name="token" type="password" autocomplete="off" required placeholder="从服务终端复制" spellcheck="false"><button class="button primary" type="submit">连接</button></div><p id="login-error" class="error" role="alert"></p></form>
       </section>
@@ -38,10 +72,10 @@
         <button id="acknowledge-mutation" class="button secondary" type="button" disabled>仅解除保护，不重试操作</button>
       </section>
       <section class="quota-board" aria-labelledby="quota-heading">
-        <div class="section-top"><h2 id="quota-heading">额度窗口</h2><span class="meta" id="quota-updated">连接后读取真实额度</span></div>
+        <div class="section-top"><h2 id="quota-heading">额度窗口</h2><div class="quota-tools glass"><span class="meta" id="quota-updated">连接后读取真实额度</span><button class="button secondary" id="refresh" disabled>刷新状态</button></div></div>
         <div class="quota-grid">
-          <article class="quota-window"><div class="quota-label"><span>五小时窗口</span><span class="pill muted">短周期</span></div><div class="quota-number"><strong id="primary-percent">—</strong><span>剩余额度</span></div><progress id="primary-bar" max="100" value="0" aria-label="五小时窗口剩余额度"></progress><div class="quota-footer"><span id="primary-reset">重置时间待读取</span><span id="primary-clock" class="mono">—</span></div></article>
-          <article class="quota-window"><div class="quota-label"><span>每周窗口</span><span class="pill muted">长周期</span></div><div class="quota-number"><strong id="secondary-percent">—</strong><span>剩余额度</span></div><progress id="secondary-bar" max="100" value="0" aria-label="每周窗口剩余额度"></progress><div class="quota-footer"><span id="secondary-reset">重置时间待读取</span><span id="secondary-clock" class="mono">—</span></div></article>
+          <article class="quota-window glass"><div class="quota-label"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6.8V12l3.6 2.2"/></svg><span>五小时窗口</span><span class="pill muted">短周期</span></div><div class="quota-number"><strong id="primary-percent">—</strong><span>剩余额度</span></div><progress id="primary-bar" max="100" value="0" aria-label="五小时窗口剩余额度"></progress><div class="quota-footer"><span id="primary-reset">重置时间待读取</span><span id="primary-clock" class="mono">—</span></div></article>
+          <article class="quota-window glass"><div class="quota-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7.5 3v4m9-4v4M3 10h18M8 14h1m3 0h1m3 0h.1M8 17.5h1m3 0h1"/></svg><span>每周窗口</span><span class="pill muted">长周期</span></div><div class="quota-number"><strong id="secondary-percent">—</strong><span>剩余额度</span></div><progress id="secondary-bar" max="100" value="0" aria-label="每周窗口剩余额度"></progress><div class="quota-footer"><span id="secondary-reset">重置时间待读取</span><span id="secondary-clock" class="mono">—</span></div></article>
         </div>
         <div class="quota-note"><span class="dot" aria-hidden="true"></span><span id="quota-reason">只读取账户状态，不运行模型、不购买或重置额度。</span></div>
       </section>
@@ -49,15 +83,14 @@
       <section id="tasks" class="tasks-section" aria-labelledby="tasks-heading">
         <div class="section-top"><div><h2 id="tasks-heading">监控任务 <span id="task-count" class="subtle">0</span></h2><p class="section-description">选定长任务 → 等待额度恢复 → 在原对话继续。</p></div><button class="button primary" id="choose-task" disabled><span aria-hidden="true">＋</span> 托管长任务</button></div>
         <p id="watch-error" class="error" role="alert"></p>
-        <div id="watch-list" class="watch-list"><div class="empty-state"><div class="relay-symbol" aria-hidden="true"><span></span><i></i><span></span></div><h3>还没有监控任务</h3><p>连接后选择执行中或因额度暂停的长任务。<br>若它因额度耗尽停止，续航会等待恢复。</p><span class="empty-note">不会接管其他任务 · 不会自动批准操作</span></div></div>
+        <div id="watch-list" class="watch-list glass"><div class="empty-state"><div class="relay-symbol" aria-hidden="true"><span></span><i></i><span></span></div><h3>还没有监控任务</h3><p>连接后选择执行中或因额度暂停的长任务。<br>若它因额度耗尽停止，续航会等待恢复。</p><span class="empty-note">不会接管其他任务 · 不会自动批准操作</span></div></div>
         <p class="freshness" id="watch-updated">监控记录尚未读取</p>
       </section>
       <section class="how-it-works" aria-label="续跑如何工作"><div><span class="step-index">1</span><strong>识别额度失败</strong><p>正常完成或手动停止，不会续跑。</p></div><div><span class="step-index">2</span><strong>等待自然恢复</strong><p>同时检查五小时与每周额度。</p></div><div><span class="step-index">3</span><strong>在原任务继续</strong><p>保留模型设置，不跳过任何审批。</p></div></section>
-      <footer><span>续航 · 小而专注的 Codex 配套工具</span><span>兼容性以当前桌面通道和所选任务检查为准</span><button id="disconnect" class="text-button" hidden>断开此页面</button></footer>
-    </section>
+      <footer><span>续航 · 本地源码版</span><span id="version">App 版本待检查</span><span>兼容性以当前桌面通道和所选任务检查为准</span><button id="disconnect" class="text-button" hidden>断开此页面</button></footer>
   </main>
 </div>
-<dialog id="task-dialog" aria-labelledby="dialog-title">
+<dialog class="glass" id="task-dialog" aria-labelledby="dialog-title">
   <div class="dialog-heading"><div><p class="eyebrow">SELECT A TASK</p><h2 id="dialog-title">选择一个长任务</h2></div><button id="close-dialog" class="close-button" aria-label="关闭选择任务窗口">×</button></div>
   <div class="dialog-content"><div id="picker-browser"><div id="picker-controls"><p class="section-description">选择执行中或因额度暂停的长任务，额度恢复后在原对话继续。</p>
     <label for="search">搜索本地对话</label><input id="search" type="search" placeholder="输入对话标题" autocomplete="off"><p id="thread-error" class="error" role="alert"></p>
@@ -73,5 +106,5 @@
     </div><p id="action-error" class="error" role="alert"></p>
   </div>
 </dialog>
-<dialog id="stop-dialog" aria-labelledby="stop-title"><div class="dialog-heading"><h2 id="stop-title">停止这个任务的监控？</h2></div><div class="dialog-content"><p id="stop-task" class="selected-title"></p><p>只取消后续自动续跑。已经发送的消息不会撤回，正在执行的 Codex 任务不会被打断。</p><div class="dialog-actions"><button id="cancel-stop" class="button secondary">保留监控</button><button id="confirm-stop" class="button danger">停止监控</button></div><p id="stop-error" class="error" role="alert"></p></div></dialog>
+<dialog class="glass" id="stop-dialog" aria-labelledby="stop-title"><div class="dialog-heading"><h2 id="stop-title">停止这个任务的监控？</h2></div><div class="dialog-content"><p id="stop-task" class="selected-title"></p><p>只取消后续自动续跑。已经发送的消息不会撤回，正在执行的 Codex 任务不会被打断。</p><div class="dialog-actions"><button id="cancel-stop" class="button secondary">保留监控</button><button id="confirm-stop" class="button danger">停止监控</button></div><p id="stop-error" class="error" role="alert"></p></div></dialog>
 </body></html>

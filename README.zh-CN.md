@@ -6,6 +6,15 @@
 
 [English](README.md) · [定制源码](#保留的定制) · [Windows 脚本参考](examples/windows/README.md) · [MIT 许可](LICENSE)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/relay-dark.webp">
+  <img src="docs/assets/relay-light.webp" alt="续航控制台分开显示五小时和每周额度，下方列出两个示例任务">
+</picture>
+
+**液态玻璃控制台** · [浅色预览](docs/assets/relay-light.webp) · [深色预览](docs/assets/relay-dark.webp) · 预览中的任务和额度均为模拟数据。
+
+顶栏可切换主题、查看托管数量。五小时和每周额度分卡显示，各自标明剩余比例、重置时间与倒计时。玻璃效果只用本地 CSS 和内嵌 SVG。浏览器不支持背景模糊时使用实色面板。浏览器支持时，界面会跟随系统的减少动态效果、降低透明度和强制颜色设置。
+
 > **兼容性更新（2026-12-07）**：App `26.1201.5006.0` 又从用户缓存目录运行 CLI `0.174.0-alpha.17`。现兼容包内引擎和经 App 进程核验的缓存引擎，保留管道与包身份校验；控制台也会定期重新发现更新后的引擎。此次已实测只读连接与运行中聊天检查，未另发测试消息。
 
 > **当前兼容状态（2026-12-02）**：本机 Windows Codex App `26.1120.6357.0` 的旧 `codex-ipc` 通道仍不可用。本 fork 现通过 App 自带的 `codex-app-tools` 桥检查实时状态，并请求在原聊天发送续跑消息。用户已确认实际额度恢复场景中的自动投递，提供的截图显示原聊天已收到 `继续，并且不要重复已完成步骤`。此次确认范围为消息送达，未据此认定后续任务已完成或核定具体发送时延。Watcher 发送前仍须核对同一失败轮次的结构化额度错误及恢复后的真实额度。详见[本机兼容与优化记录](docs/local-customization-status.md)。
@@ -25,7 +34,8 @@
 | 列表与实时检查提速 | 展示列表使用官方索引接口；新版 App 的单任务检查独立读取实时状态，避免等待列表连接 | `codex_resume/tasks.py`、`web.py` |
 | 登录后启动控制台 | 现用 Windows 登录任务以无控制台脚本启动 Web 服务；不会自动选择聊天 | [Windows 脚本参考](examples/windows/README.md) |
 | 桌面入口和自动连接 | 已有服务时验证凭据后直接打开页面；未运行时沿用原无窗口 PowerShell 启动流程 | `examples/windows/web-control.ps1`、`web-open.vbs` |
-| 控制台深色模式 | 顶栏「主题」可选跟随系统、浅色或深色。选择只保存在当前浏览器，不改 Codex 或 Windows 的设置。 | Web 控制台 |
+| 液态玻璃控制台 | 顶栏可选跟随系统、浅色或深色，选择只保存在当前浏览器。 | [布局](codex_resume/static/index.html) · [样式](codex_resume/static/style.css) |
+| 加入托管反馈 | 后台进程取得任务锁并确认进程号后即可关闭开启窗口，额度核验在后台继续。 | `codex_resume/__main__.py`、`static/app.js` |
 | 统一桌面图标 | 桌面入口沿用上游控制台图标样式 | [ICO 素材](docs/assets/relay.ico) |
 
 Windows 示例来自现用脚本，只脱敏和调整了路径；用于对照，没有安装或修改计划任务的脚本。私有的任务配置、快捷方式文件和运行数据没有入库。详见 [脚本说明与运行边界](examples/windows/README.md)。
@@ -71,6 +81,7 @@ python scripts/verify_release.py
 
 - 原项目和原作者：[progressrdx/codex-auto-resume](https://github.com/progressrdx/codex-auto-resume)、progressrdx。保留原有提交历史和 [MIT LICENSE](LICENSE) 中的原作者版权声明。
 - 本 fork 定制维护：hikari-666。本仓库定制部分沿用 MIT 许可。
+- 控制台的分层玻璃和边缘高光改编自 [dpawlikowski/liquid-glass](https://github.com/dpawlikowski/liquid-glass)，保留其 [MIT 许可](docs/liquid-glass-LICENSE.txt)。SVG 折射只用于装饰玻璃球，无需外部脚本或运行时依赖包。
 - 定制贡献包括：新版 Windows App 原聊天桥接、额度恢复后的 15 秒等待与随机续跑文案、每次开启独立计数的续跑预算（默认 1 次）、列表与实时检查提速，以及 Windows 后台运行和桌面入口优化。
 - `codex_resume/static/icon.svg` 与 `docs/assets/dashboard.png` 来自上游；
 - `docs/assets/relay.ico` 由上游 SVG 图标转换，用于记录桌面图标定制；来源和许可保持一致。

@@ -6,6 +6,15 @@
 
 [简体中文](README.zh-CN.md) · [Customizations](#preserved-customizations) · [Windows source references](examples/windows/README.md) · [MIT license](LICENSE)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/relay-dark.webp">
+  <img src="docs/assets/relay-light.webp" alt="Codex Relay dashboard with separate five-hour and weekly quota cards and two sample tasks">
+</picture>
+
+**Liquid Glass dashboard** · [Light](docs/assets/relay-light.webp) · [Dark](docs/assets/relay-dark.webp) · Both previews use synthetic tasks and quota data.
+
+The top bar keeps the theme picker and task count together. The five-hour and weekly cards show remaining quota and reset times separately. The glass surfaces use local CSS and inline SVG. Browsers without backdrop blur use solid panels. Reduced motion, reduced transparency and forced colors are supported where the browser exposes those preferences.
+
 > **Compatibility update on 2026-12-07:** App `26.1201.5006.0` runs CLI `0.174.0-alpha.17` from its user-cache installation again. The bridge now supports both packaged and App-owned relocated engines, retaining process and package verification. The console periodically refreshes its selected engine after App updates. This update was checked with real read-only connections and a running chat; no new test message was sent.
 
 > **Windows compatibility checked on 2026-12-02:** Codex App `26.1120.6357.0` no longer exposes the old `codex-ipc` channel. This fork now connects to the App-owned `codex-app-tools` bridge for live checks and original-chat delivery. The user has confirmed automatic delivery in an actual quota-recovery scenario; the supplied screenshot shows `继续，并且不要重复已完成步骤` in the original chat. This verifies message delivery, without establishing downstream task completion or exact delivery timing. The watcher still requires matching structured quota-failure evidence and a fresh quota read before sending. See the [local compatibility and optimization record](docs/local-customization-status.md).
@@ -27,7 +36,8 @@ This repository uses `e5cc1a8` (upstream v0.3.6) as its base. The local customiz
 | Faster lists and live checks | Read display metadata through the official index; check one native App chat independently of the list connection | `codex_resume/tasks.py`, `web.py` |
 | Dashboard after Windows login | The existing local scheduled task starts the Web service without a console window; no conversation is automatically enrolled | [Windows source references](examples/windows/README.md) |
 | Desktop entry and automatic connection | Validate a running service and open the browser directly; retain the PowerShell startup fallback without a console window | `examples/windows/web-control.ps1`, `web-open.vbs` |
-| Dashboard theme | Use the top-bar theme picker to follow the system or select Light or Dark. The preference stays in this browser and does not change Codex settings. | Dashboard |
+| Liquid Glass dashboard | Follow the system or choose Light or Dark from the top bar. This preference stays in the current browser. | [Layout](codex_resume/static/index.html) · [Styles](codex_resume/static/style.css) |
+| Enrollment feedback | The dialog can close once the new watcher confirms its process ID and lock. Quota checks continue in the background. | `codex_resume/__main__.py`, `static/app.js` |
 | Matching desktop icon | Use the upstream dashboard icon style for the desktop entry | [ICO asset](docs/assets/relay.ico) |
 
 Windows examples preserve the existing local scripts with sanitized paths. They contain no installer or task registration. Private task definitions, shortcut files, and runtime data are excluded. See the [script notes and limitations](examples/windows/README.md).
@@ -72,6 +82,7 @@ These checks use fake App services, temporary databases, and loopback HTTP. They
 
 - Original project and author: [progressrdx/codex-auto-resume](https://github.com/progressrdx/codex-auto-resume), progressrdx. Original commit history and the copyright notice in [MIT LICENSE](LICENSE) are preserved.
 - Fork customization maintainer: hikari-666. Custom changes use the same MIT license.
+- The dashboard adapts the layered surfaces and edge highlights from [dpawlikowski/liquid-glass](https://github.com/dpawlikowski/liquid-glass) under its [MIT license](docs/liquid-glass-LICENSE.txt). SVG refraction is limited to the decorative lens. No external scripts or runtime packages are required.
 - Custom contributions include original-chat integration with the newer Windows App, a 15-second wait and randomized continuation text after quota recovery, separate resume budgets for each enrollment (one attempt by default), faster conversation lists and live checks, and Windows background execution and desktop-entry improvements.
 - `codex_resume/static/icon.svg` and `docs/assets/dashboard.png` come from upstream. 
 - `docs/assets/relay.ico` was converted from the upstream SVG for the desktop icon reference, with the same source and license.

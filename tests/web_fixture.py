@@ -24,8 +24,8 @@ class Fixture(Backend):
         if action=='doctor':
             return {'app':{'version':'UI fixture','build':'synthetic'},'ipc':'connected','ready':False,
                 'reason':'模拟数据：等待五小时窗口重置，不连接真实账户',
-                'rateLimits':{'limitId':'codex','primary':{'usedPercent':100,'resetsAt':time.time()+1800},
-                              'secondary':{'usedPercent':28,'resetsAt':time.time()+86400}}}
+                'rateLimits':{'limitId':'codex','primary':{'windowDurationMins':300,'usedPercent':100,'resetsAt':time.time()+1800},
+                              'secondary':{'windowDurationMins':10080,'usedPercent':28,'resetsAt':time.time()+86400}}}
         if action=='list': return [{'id':THREAD,'name':'[模拟] 为续跑工具开发本地 Web 界面','cwd':'/synthetic'},
                                    {'id':COMPLETE,'name':'[模拟] 已完成任务 <script>','cwd':'/synthetic'}]
         if action=='check':
