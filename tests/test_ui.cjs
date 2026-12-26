@@ -24,16 +24,17 @@ class Element {
   close() { this.open=false;this.emit('close'); }
 }
 function harness(shared = {}) {
-  const elements=new Map(), pending=[];
+  const elements=new Map(), pending=[], root=new Element(), windowListeners={};
+  const media={matches:shared.prefersDark===true, addEventListener(name,cb){this[name]=cb;}};
   const storage=shared.storage || new Map();
   const locks=shared.locks || {held:false};
   const el=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
   const context=vm.createContext({
-    document:{getElementById:el,createElement:()=>new Element(),addEventListener(){},hidden:false},
+    document:{getElementById:el,createElement:()=>new Element(),addEventListener(){},documentElement:root,hidden:false},
     sessionStorage:{getItem(){return '';},setItem(){},removeItem(){}},
     localStorage:{getItem(key){return storage.get(key)||null;},setItem(key,value){storage.set(key,value);},removeItem(key){storage.delete(key);}},
     navigator:{locks:{async request(name,options,callback){(locks.calls??=[]).push({name,options});if(locks.held)return callback(null);locks.held=true;try{return await callback({name});}finally{locks.held=false;}}}},
-    window:{addEventListener(){}},
+    window:{matchMedia:()=>media,addEventListener(name,cb){(windowListeners[name]??=[]).push(cb);}},
     location:{hash:'',pathname:'/',protocol:'http:',host:'127.0.0.1:8765'},history:{replaceState(){}},
     URLSearchParams,console,setInterval(){},setTimeout(...args){const timer=setTimeout(...args);timer.unref();return timer;},clearTimeout,AbortController,
     fixture:[{id:A,title:'Task A'},{id:B,title:'Task B'}],
@@ -42,7 +43,7 @@ function harness(shared = {}) {
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../codex_resume/static/app.js'),'utf8'),context);
   const run=code=>vm.runInContext(code,context);
   run('threads=fixture; renderThreads();'); el('task-dialog').open=true;
-  return {el,pending,run,storage,locks,choose(id){el('thread-id').value=id;el('thread-id').emit('input');},result(id,decision='wait'){return {threadId:id,decision,title:id===A?'Task A':'Task B',reason:'test',model:'test-model',taskState:decision==='stop'?'idle':'running',canMonitor:decision!=='stop',source:'live'};}};
+  return {el,pending,run,storage,locks,root,setSystem(dark){media.matches=dark;media.change?.();},sendStorage(key){for(const fn of windowListeners.storage??[])fn({key});},choose(id){el('thread-id').value=id;el('thread-id').emit('input');},result(id,decision='wait'){return {threadId:id,decision,title:id===A?'Task A':'Task B',reason:'test',model:'test-model',taskState:decision==='stop'?'idle':'running',canMonitor:decision!=='stop',source:'live'};}};
 }
 
 test('click selects exactly one row and synchronizes the UUID and title',async()=>{
@@ -529,4 +530,26 @@ test('delayed unlock rechecks connection and withdrawn consent before removing i
     const request=h.run('acknowledgeMutation()');h.run(change+';releaseLock()');await request;
     assert.ok(h.run('pendingMutation()'));assert.equal(h.pending.length,0);
   }
+});
+
+test('theme follows the system, while a manual choice survives reload and ignores system changes',()=>{
+  const h=harness({prefersDark:true}), choice=h.el('theme-select');
+  assert.equal(choice.value,'system'); assert.equal(h.root.dataset.theme,'dark');
+  h.setSystem(false); assert.equal(h.root.dataset.theme,'light');
+  choice.value='dark'; choice.emit('change');
+  assert.equal(h.el('browser-theme').attrs.content,'#182528');
+  h.setSystem(false); assert.equal(h.root.dataset.theme,'dark');
+  const reloaded=harness({storage:h.storage});
+  assert.equal(reloaded.el('theme-select').value,'dark'); assert.equal(reloaded.root.dataset.theme,'dark');
+  reloaded.el('theme-select').value='system'; reloaded.el('theme-select').emit('change');
+  assert.equal(reloaded.root.dataset.theme,'light');
+  assert.equal(h.pending.length+reloaded.pending.length,0);
+});
+
+test('theme reacts to another tab and falls back safely for invalid stored choices',()=>{
+  const key='relay-display-theme-v1', storage=new Map([[key,'invalid']]);
+  const h=harness({storage,prefersDark:true});
+  assert.equal(h.el('theme-select').value,'system');
+  storage.set(key,'light'); h.sendStorage(key); assert.equal(h.root.dataset.theme,'light');
+  storage.clear(); h.sendStorage(null); assert.equal(h.root.dataset.theme,'dark');
 });

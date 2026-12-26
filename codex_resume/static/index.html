@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#12695c"><meta name="color-scheme" content="light">
+  <meta id="browser-theme" name="theme-color" content="#12695c"><meta name="color-scheme" content="light dark">
   <title>续航 · Codex Relay</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
@@ -20,7 +20,10 @@
     <div class="side-bottom"><span class="pill">本地源码版</span><p>工作留在 Codex App。<br>续航只负责等待与继续。</p><small id="version">App 版本待检查</small></div>
   </aside>
   <main id="main">
-    <header class="topbar"><span>本机工作站 <span class="slash">/</span> 续跑管理</span><span class="connection-state" id="connection-state">尚未连接</span></header>
+    <header class="topbar">
+      <span>本机工作站 <span class="slash">/</span> 续跑管理</span>
+      <div class="topbar-tools"><label class="theme-control" for="theme-select">主题 <select id="theme-select"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><span class="connection-state" id="connection-state">尚未连接</span></div>
+    </header>
     <section id="overview" class="overview">
       <div class="page-heading"><div><p class="eyebrow">WORK CONTINUES</p><h1>把等待，交给续航。</h1><p class="subtitle">额度自然恢复后，在原任务里接着做。</p></div><button class="button secondary" id="refresh" disabled>刷新状态</button></div>
       <section id="login-panel" class="login-panel" aria-labelledby="login-heading">
